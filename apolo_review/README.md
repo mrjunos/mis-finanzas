@@ -109,3 +109,14 @@ To test both paths locally with synthetic data:
 python -m pip install -r requirements-mcp.txt
 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -v
 ```
+
+### Installing the OAuth development demo
+
+`oauth_demo:create_app` serves protected-resource metadata and requires a
+signed Clerk OAuth access token for the MCP endpoint. It pins the issuer,
+audience and access-token type and optionally pins the owner subject. The
+demo has no Firestore client, no database grants, no mutation tools, and
+only returns the fixture for identifier `connector-demo-2026`. Do not use
+this demo service identity as a finance writer. A client that can discover
+and authorize this demo still needs a separately owner-bound MCP
+deployment before any real finance data is available.
