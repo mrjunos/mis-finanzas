@@ -1,6 +1,7 @@
 """Forward only one already-verified lookup, using a keyless service identity."""
 import hashlib
 import hmac
+import json
 import math
 import re
 import time
@@ -42,6 +43,16 @@ class PrivateReadRelay:
             if result.get("isError"):
                 raise ValueError("Upstream rejected the lookup")
             data = result.get("structuredContent")
+            if data is None:
+                # Older private MCP deployments serialize dict output as one text block.
+                blocks = result.get("content")
+                if not isinstance(blocks, list) or len(blocks) != 1 or not isinstance(blocks[0], dict):
+                    raise ValueError("Invalid upstream response")
+                block = blocks[0]
+                raw = block.get("text")
+                if block.get("type") != "text" or not isinstance(raw, str) or len(raw) > 8192:
+                    raise ValueError("Invalid upstream response")
+                data = json.loads(raw)
             if not isinstance(data, dict):
                 raise ValueError("Invalid upstream response")
             if isinstance(data.get("result"), dict):

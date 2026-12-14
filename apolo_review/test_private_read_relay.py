@@ -1,4 +1,5 @@
 import hashlib
+import json
 import unittest
 from unittest.mock import Mock
 
@@ -52,3 +53,11 @@ class PrivateRelayTest(unittest.TestCase):
         demo.lookup.assert_called_once_with("demo")
         demo.advanced_preview.assert_called_once()
         self.post.assert_not_called()
+
+
+    def test_legacy_text_result_is_read_without_exposing_unprojected_fields(self):
+        raw = json.dumps({"transaction": self.row, "version": "opaque-version"})
+        self.response.json.return_value = {"result": {"content": [{"type": "text", "text": raw}],
+                                                      "isError": False}}
+        self.assertEqual(self.relay.lookup(self.mid)["transaction"]["amount"], 12345)
+        self.assertNotIn("card", self.relay.lookup(self.mid)["transaction"])
