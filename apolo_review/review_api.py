@@ -1,4 +1,6 @@
 """Private, single-owner review service; does not ingest or create ledger rows."""
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -97,7 +99,7 @@ def parse_update(body):
     return version, normalized
 
 
-def create_app(store, authenticate):
+def create_app(store, authenticate, *, pilot_record_hash=None):
     def application(environ, start_response):
         headers = [("Content-Type", "application/json"), ("Cache-Control", "private, no-store"),
                    ("X-Content-Type-Options", "nosniff")]
@@ -113,6 +115,12 @@ def create_app(store, authenticate):
             mid = body.get("gmailMessageId")
             if not isinstance(mid, str) or not ID_RE.fullmatch(mid):
                 raise ApiError(400, "invalid_gmail_message_id")
+            if pilot_record_hash:
+                if not path.endswith(":lookup"):
+                    raise ApiError(403, "pilot_read_only")
+                digest = hashlib.sha256(mid.encode("utf-8")).hexdigest()
+                if not hmac.compare_digest(digest, pilot_record_hash):
+                    raise ApiError(404, "transaction_not_found")
             if path.endswith(":lookup"):
                 if set(body) != {"gmailMessageId"}:
                     raise ApiError(400, "invalid_fields")
@@ -218,4 +226,8 @@ def create_production_app():
                                os.environ["REVIEW_ACTOR_EMAIL"],
                                os.environ["REVIEW_ACTOR_SUBJECT"])
     db = firestore.Client(project=os.environ["REVIEW_FIRESTORE_PROJECT"])
-    return create_app(FirestoreStore(db, firestore.transactional, firestore.SERVER_TIMESTAMP), auth)
+    pilot_hash = os.environ.get("REVIEW_PILOT_RECORD_SHA256")
+    if pilot_hash is not None and not re.fullmatch(r"[a-f0-9]{64}", pilot_hash):
+        raise RuntimeError("Invalid review pilot scope")
+    return create_app(FirestoreStore(db, firestore.transactional, firestore.SERVER_TIMESTAMP), auth,
+                      pilot_record_hash=pilot_hash)
