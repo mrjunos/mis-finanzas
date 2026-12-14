@@ -1,0 +1,9 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY finance_ingest_wsgi.py gmail_finanzas_sync.py utils.py card_resolution.py tx_enrich.py withdrawal_pipeline.py withdrawal_policy.py withdrawal_commit.py ./
+RUN useradd -u 10001 importer
+USER importer
+ENV PYTHONUNBUFFERED=1
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-8080} --workers 1 --threads 1 --timeout 175 --error-logfile - 'finance_ingest_wsgi:create_app()'"]
