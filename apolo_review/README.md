@@ -120,3 +120,16 @@ only returns the fixture for identifier `connector-demo-2026`. Do not use
 this demo service identity as a finance writer. A client that can discover
 and authorize this demo still needs a separately owner-bound MCP
 deployment before any real finance data is available.
+
+The OAuth resource can optionally run a time-boxed real-read pilot. Set
+`MCP_OWNER_SUBJECT` to the verified owner's stable OAuth subject, and set
+`MCP_REAL_READ_URL`, `MCP_REAL_READ_AUDIENCE`, `MCP_REAL_READ_SHA256` and
+`MCP_REAL_READ_UNTIL` (Unix seconds) together. The public-facing runtime
+has no database role or private key. Give its service identity Cloud Run
+Invoker only on the private MCP service; that service must pin the caller
+and allow only the same record. The relay checks scope and expiration
+before minting an ID token, does not follow redirects, calls the fixed
+lookup tool, and returns only the limited read projection. Synthetic
+lookup and preview continue to work; no real preview or write is exposed.
+Remove `MCP_REAL_READ_URL` to close the route immediately, or revoke
+the private service invoker binding. No changes to the importer.

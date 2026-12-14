@@ -1,4 +1,4 @@
-"""A public OAuth discovery route and an authenticated synthetic-only MCP demo."""
+"""OAuth discovery and a tightly scoped authenticated read-only pilot."""
 import hashlib
 import logging
 import os
@@ -10,6 +10,7 @@ from starlette.responses import JSONResponse
 from advanced import plan_for
 from connector_core import FinanceConnector
 from mcp_server import build_app
+from private_read_relay import PilotConnector, PrivateReadRelay
 from review_api import ApiError
 
 DEMO_ID = "connector-demo-2026"
@@ -64,8 +65,22 @@ def create_app():
     metadata_path = "/.well-known/oauth-protected-resource/mcp"
     metadata_url = f"https://{info.netloc}{metadata_path}"
     jwks = jwt.PyJWKClient(issuer + "/.well-known/jwks.json", timeout=4)
-    app = build_app(FinanceConnector(DemoStore(), read_scope=hashlib.sha256(DEMO_ID.encode()).hexdigest()),
-                    build_jwt_auth(issuer, resource, jwks, os.environ.get("MCP_OWNER_SUBJECT")),
+    owner = os.environ.get("MCP_OWNER_SUBJECT")
+    relay = None
+    if os.environ.get("MCP_REAL_READ_URL"):
+        if not owner:
+            raise ValueError("Real lookup is disabled unless an exact owner subject is pinned")
+        from google.auth.transport.requests import Request
+        from google.oauth2.id_token import fetch_id_token
+        import requests
+
+        relay = PrivateReadRelay(
+            endpoint=os.environ["MCP_REAL_READ_URL"], audience=os.environ["MCP_REAL_READ_AUDIENCE"],
+            scope=os.environ["MCP_REAL_READ_SHA256"], until=int(os.environ["MCP_REAL_READ_UNTIL"]),
+            post=requests.post, mint=lambda audience: fetch_id_token(Request(), audience),
+        )
+    demo = FinanceConnector(DemoStore(), read_scope=hashlib.sha256(DEMO_ID.encode()).hexdigest())
+    app = build_app(PilotConnector(demo, DEMO_ID, relay), build_jwt_auth(issuer, resource, jwks, owner),
                     allowed_hosts=[info.netloc], discovery_only_without_token=True)
 
     async def oauth_resource(scope, receive, send):
