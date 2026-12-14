@@ -99,7 +99,12 @@ def parse_update(body):
     return version, normalized
 
 
-def create_app(store, authenticate, *, pilot_record_hash=None):
+def create_app(store, authenticate, *, read_scope=None, write_scope=None):
+    for scope in (read_scope, write_scope):
+        if scope is not None and not re.fullmatch(r"[a-f0-9]{64}", scope):
+            raise ValueError("Invalid review scope")
+    if write_scope is not None and (read_scope is None or not hmac.compare_digest(read_scope, write_scope)):
+        raise ValueError("The write pilot requires the matching single-record read scope")
     def application(environ, start_response):
         headers = [("Content-Type", "application/json"), ("Cache-Control", "private, no-store"),
                    ("X-Content-Type-Options", "nosniff")]
@@ -115,13 +120,14 @@ def create_app(store, authenticate, *, pilot_record_hash=None):
             mid = body.get("gmailMessageId")
             if not isinstance(mid, str) or not ID_RE.fullmatch(mid):
                 raise ApiError(400, "invalid_gmail_message_id")
-            if pilot_record_hash:
-                if not path.endswith(":lookup"):
-                    raise ApiError(403, "pilot_read_only")
+            is_lookup = path.endswith(":lookup")
+            if not is_lookup and write_scope is None:
+                raise ApiError(403, "review_disabled")
+            if read_scope is not None:
                 digest = hashlib.sha256(mid.encode("utf-8")).hexdigest()
-                if not hmac.compare_digest(digest, pilot_record_hash):
+                if not hmac.compare_digest(read_scope, digest):
                     raise ApiError(404, "transaction_not_found")
-            if path.endswith(":lookup"):
+            if is_lookup:
                 if set(body) != {"gmailMessageId"}:
                     raise ApiError(400, "invalid_fields")
                 result = store.lookup(mid)
@@ -226,8 +232,8 @@ def create_production_app():
                                os.environ["REVIEW_ACTOR_EMAIL"],
                                os.environ["REVIEW_ACTOR_SUBJECT"])
     db = firestore.Client(project=os.environ["REVIEW_FIRESTORE_PROJECT"])
-    pilot_hash = os.environ.get("REVIEW_PILOT_RECORD_SHA256")
-    if pilot_hash is not None and not re.fullmatch(r"[a-f0-9]{64}", pilot_hash):
-        raise RuntimeError("Invalid review pilot scope")
-    return create_app(FirestoreStore(db, firestore.transactional, firestore.SERVER_TIMESTAMP), auth,
-                      pilot_record_hash=pilot_hash)
+    return create_app(
+        FirestoreStore(db, firestore.transactional, firestore.SERVER_TIMESTAMP), auth,
+        read_scope=os.environ.get("REVIEW_PILOT_RECORD_SHA256"),
+        write_scope=os.environ.get("REVIEW_WRITE_RECORD_SHA256"),
+    )

@@ -64,6 +64,15 @@ return no-store JSON, and avoid transaction IDs in URL paths or query strings.
    user edits, and disabling the connector invoker revokes access without
    affecting the importer. Only then run the authorized one-row live trial.
 
+## Write-pilot switch
+
+Writes are disabled by default. Scope the first rollout to one existing Gmail
+record by setting `REVIEW_PILOT_RECORD_SHA256` and `REVIEW_WRITE_RECORD_SHA256`
+to matching SHA-256 digests. Do not add real identifiers to the repository.
+Remove the write setting to disable corrections without turning off lookup.
+Only enable the switch after the audit rules are deployed and the private
+POST-capable connector is ready for an end-to-end trial.
+
 ## Local verification
 
 Run `PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -v`.

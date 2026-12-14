@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import unittest
@@ -46,7 +47,9 @@ class HttpTest(unittest.TestCase):
             if value != "Bearer synthetic-only":
                 raise ApiError(401, "authentication_required")
             return "synthetic-actor"
-        self.app = validator(create_app(self.store, auth))
+        self.auth = auth
+        self.scope = hashlib.sha256(b"test-message-1").hexdigest()
+        self.app = validator(create_app(self.store, auth, read_scope=self.scope, write_scope=self.scope))
 
     def send(self, path, data, *, method="POST", auth=True, content_type="application/json"):
         raw = json.dumps(data).encode() if not isinstance(data, bytes) else data
@@ -77,6 +80,19 @@ class HttpTest(unittest.TestCase):
         self.assertNotIn("source", body["transaction"])
         self.assertNotIn("comments", body["transaction"])
         self.assertNotIn("card", body["transaction"])
+
+    def test_defaults_to_read_only(self):
+        self.app = validator(create_app(self.store, self.auth, read_scope=self.scope))
+        self.assertEqual(self.send(LOOKUP, {"gmailMessageId": "test-message-1"})[0], 200)
+        self.assertEqual(self.review(title="Test socks"), (403, {"error": "review_disabled"}))
+        self.assertFalse(self.store.audit)
+
+    def test_write_scope_cannot_exceed_read_scope(self):
+        other = hashlib.sha256(b"another-message").hexdigest()
+        with self.assertRaises(ValueError):
+            create_app(self.store, self.auth, read_scope=self.scope, write_scope=other)
+        with self.assertRaises(ValueError):
+            create_app(self.store, self.auth, write_scope=self.scope)
 
     def test_edit_existing_fields_review_and_audit(self):
         status, body = self.review(title="Test socks", category="Compras", subcategory="Ropa", status="reviewed")

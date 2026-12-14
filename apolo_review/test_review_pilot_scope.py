@@ -9,7 +9,7 @@ class PilotTests(unittest.TestCase):
     def test_scope_and_read_only(self):
         mock=Mock()
         mock.lookup.return_value={"transaction":{"amount":100},"version":"test"}
-        app=create_app(mock,lambda _: "test",pilot_record_hash=hashlib.sha256(b"test").hexdigest())
+        app=create_app(mock,lambda _: "test",read_scope=hashlib.sha256(b"test").hexdigest())
         def call(path, mid):
             data=json.dumps({"gmailMessageId":mid}).encode()
             response=[]
