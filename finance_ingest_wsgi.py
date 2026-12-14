@@ -10,6 +10,7 @@ import time
 LOG = logging.getLogger(__name__)
 MAX_REQUEST_BYTES = 16_384
 HISTORY_ID = re.compile(r"[0-9]{1,40}\Z")
+GMAIL_MESSAGE_ID = re.compile(r"[0-9a-f]{10,32}\Z")
 TOPIC = re.compile(r"projects/[a-z0-9-]+/topics/[A-Za-z0-9._~+%-]+\Z")
 
 
@@ -33,7 +34,7 @@ def parse_notice(payload, mailbox, subscription):
 
 
 def make_app(run_pending, renew_watch, *, mailbox, subscription, mode):
-    if mode not in {"shadow", "write"} or not mailbox or not subscription:
+    if mode not in {"shadow", "single-write", "write"} or not mailbox or not subscription:
         raise ValueError("Invalid import configuration")
 
     def respond(start, code):
@@ -73,7 +74,7 @@ def make_app(run_pending, renew_watch, *, mailbox, subscription, mode):
                     counts.get("held", 0), counts.get("retry", 0),
                     bool(result["has_more"]), int((time.monotonic() - started) * 1000),
                 )
-                if mode == "write" and (counts.get("retry") or result["has_more"]):
+                if mode != "shadow" and (counts.get("retry") or result["has_more"]):
                     return respond(start_response, "503 Service Unavailable")
         except Exception as exc:
             LOG.error("import_operation_failed cause=%s", type(exc).__name__)
@@ -83,10 +84,23 @@ def make_app(run_pending, renew_watch, *, mailbox, subscription, mode):
     return app
 
 
+def scoped_import(email_id, process, already_processed, db, gmail, client_factory, label):
+    """Process one operator-selected, pending Gmail message without scanning the inbox."""
+    if not GMAIL_MESSAGE_ID.fullmatch(email_id):
+        raise ValueError("Invalid pilot Gmail message ID")
+    if already_processed(db, email_id):
+        return {"counts": {"existing": 1}, "has_more": False}
+    outcome = process(db, gmail, client_factory(), label, email_id)
+    return {"counts": {outcome: 1}, "has_more": False}
+
+
 def create_app():
     """Resolve server credentials lazily; never accept arbitrary Gmail arguments."""
     from google import genai
-    from gmail_finanzas_sync import authenticate_gmail, drain_pending, get_configured_label, get_label_id, pending_ids
+    from gmail_finanzas_sync import (
+        authenticate_gmail, drain_pending, get_configured_label, get_label_id,
+        is_processed, pending_ids, process_pending_message,
+    )
     from utils import conectar_db
 
     topic = os.environ["FINANCE_WATCH_TOPIC"]
@@ -95,6 +109,12 @@ def create_app():
     mailbox = os.environ["FINANCE_GMAIL_MAILBOX"]
     subscription = os.environ["FINANCE_PUSH_SUBSCRIPTION"]
     mode = os.getenv("FINANCE_IMPORT_MODE", "shadow")
+    pilot_id = os.getenv("FINANCE_PILOT_GMAIL_ID", "")
+    if mode == "single-write":
+        if not GMAIL_MESSAGE_ID.fullmatch(pilot_id):
+            raise ValueError("Single-write mode requires an exact Gmail message ID")
+    elif pilot_id:
+        raise ValueError("Pilot message ID may only be set in single-write mode")
 
     def context(*, persist):
         db = conectar_db(use_adc=True)
@@ -112,8 +132,12 @@ def create_app():
         if shadow:
             ids, has_more = pending_ids(gmail, label, max_pages=1)
             return {"counts": {"pending": len(ids)}, "has_more": has_more}
-        client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-        return drain_pending(db, gmail, client, label, max_pages=1)
+        def make_client():
+            return genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        if mode == "single-write":
+            return scoped_import(pilot_id, process_pending_message, is_processed,
+                                 db, gmail, make_client, label)
+        return drain_pending(db, gmail, make_client(), label, max_pages=1)
 
     def renew_watch():
         _, gmail, label = context(persist=(mode == "write"))
