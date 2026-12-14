@@ -13,7 +13,7 @@ class PrivateRelayTest(unittest.TestCase):
         self.row = {"title": "Test", "date": "2026-12-14", "status": "reviewed", "currency": "COP",
                     "amount": 12345, "card": "ignored"}
         self.response = Mock(status_code=200)
-        self.response.json.return_value = {"result": {"structuredContent": {"transaction": self.row}}}
+        self.response.json.return_value = {"result": {"structuredContent": {"transaction": self.row, "version": "opaque-version"}}}
         self.post = Mock(return_value=self.response)
         self.mint = Mock(return_value="fixture-token")
         self.relay = PrivateReadRelay(endpoint="https://private-example.run.app/mcp", audience="example",
@@ -37,13 +37,13 @@ class PrivateRelayTest(unittest.TestCase):
                 self.relay.lookup(mid)
         self.mint.assert_not_called()
         self.post.assert_not_called()
-        self.assertFalse(PilotConnector.writable)
+        self.assertFalse(PilotConnector(Mock(), "demo", self.relay).writable)
 
     def test_remote_errors_are_not_forwarded(self):
         self.response.status_code = 403
         with self.assertRaises(ApiError) as error:
             self.relay.lookup(self.mid)
-        self.assertEqual(error.exception.code, "real_read_temporarily_unavailable")
+        self.assertEqual(error.exception.code, "ledger_call_temporarily_unavailable")
 
     def test_demo_and_preview_never_forward_to_private_relay(self):
         demo = Mock()
@@ -61,3 +61,31 @@ class PrivateRelayTest(unittest.TestCase):
                                                       "isError": False}}
         self.assertEqual(self.relay.lookup(self.mid)["transaction"]["amount"], 12345)
         self.assertNotIn("card", self.relay.lookup(self.mid)["transaction"])
+
+    def test_imported_review_has_fixed_tool_and_rejects_amount_or_unchecked(self):
+        relay = PrivateReadRelay(endpoint="https://private-example.run.app/mcp", audience="example",
+                                 post=self.post, mint=self.mint, imported=True, allow_review=True)
+        with self.assertRaises(ApiError):
+            relay.review("0123456789abcdef", "v1", {"amount": "99"})
+        with self.assertRaises(ApiError):
+            relay.review("0123456789abcdef", "v1", {"status": "pending"})
+        with self.assertRaises(ApiError):
+            relay.review("not-a-gmail-id", "v1", {"title": "Updated"})
+        self.post.assert_not_called()
+        self.response.json.return_value = {"result": {"structuredContent":
+                                         {"transaction": self.row, "changed": True}}}
+        out = relay.review("0123456789abcdef", "v1", {"title": "Updated"})
+        args = self.post.call_args.kwargs["json"]["params"]
+        self.assertEqual(args["name"], "correct_review")
+        self.assertEqual(args["arguments"]["version"], "v1")
+        self.assertTrue(out["changed"])
+
+    def test_forwards_known_version_conflict_without_leaking_detail(self):
+        relay = PrivateReadRelay(endpoint="https://private-example.run.app/mcp", audience="example",
+                                 post=self.post, mint=self.mint, imported=True, allow_review=True)
+        self.response.json.return_value = {"result": {"structuredContent":
+                                         {"ok": False, "status": 412, "code": "version_mismatch", "private": "hidden"}}}
+        with self.assertRaises(ApiError) as error:
+            relay.review("0123456789abcdef", "v1", {"title": "Updated"})
+        self.assertEqual(error.exception.status, 412)
+        self.assertEqual(error.exception.code, "version_mismatch")

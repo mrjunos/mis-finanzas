@@ -133,3 +133,24 @@ lookup tool, and returns only the limited read projection. Synthetic
 lookup and preview continue to work; no real preview or write is exposed.
 Remove `MCP_REAL_READ_URL` to close the route immediately, or revoke
 the private service invoker binding. No changes to the importer.
+
+### Standing owner-authorized Gmail ledger mode
+
+The same owner-bound OAuth resource can be configured for imported rows with
+`MCP_REAL_IMPORTED=1` and backend `REVIEW_IMPORTED_READS=1`. Only Gmail IDs
+with the provider's hexadecimal message ID shape are accepted, and the private
+backend still rechecks source and exact ID against the existing record.
+`MCP_REAL_REVIEW_WRITES=1` and `REVIEW_IMPORTED_WRITES=1` activate the
+separate normal correction tool. The dedicated Firestore runtime should get
+only transaction, read, create (audit), and update permission at the database
+resource. Keep Firebase clients excluded from the audit collection in the
+published rules and do not run rules deployments that remove the exclusion.
+Turn a gate off or remove private invoker access to disable immediately.
+
+`MCP_REAL_ADVANCED_WRITES=1` and `REVIEW_IMPORTED_ADVANCED=1` are a separate
+owner-authorized capability. They allow only an existing COP entry's amount
+or date, with an exact lookup version, validated values and atomic before/after
+audit. This changes ledger records only, never payment, account, currency,
+transfers, or deletion. The standing owner authorization mode does not use the
+separate grant signer from the older single-record pilot. Platform approval
+requirements remain independent of connector switches.

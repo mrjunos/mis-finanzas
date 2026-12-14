@@ -74,9 +74,13 @@ def create_app():
         from google.oauth2.id_token import fetch_id_token
         import requests
 
+        imported = os.environ.get("MCP_REAL_IMPORTED") == "1"
         relay = PrivateReadRelay(
             endpoint=os.environ["MCP_REAL_READ_URL"], audience=os.environ["MCP_REAL_READ_AUDIENCE"],
-            scope=os.environ["MCP_REAL_READ_SHA256"], until=int(os.environ["MCP_REAL_READ_UNTIL"]),
+            scope=None if imported else os.environ["MCP_REAL_READ_SHA256"],
+            until=None if imported else int(os.environ["MCP_REAL_READ_UNTIL"]),
+            imported=imported, allow_review=os.environ.get("MCP_REAL_REVIEW_WRITES") == "1",
+            allow_advanced=os.environ.get("MCP_REAL_ADVANCED_WRITES") == "1",
             post=requests.post, mint=lambda audience: fetch_id_token(Request(), audience),
         )
     demo = FinanceConnector(DemoStore(), read_scope=hashlib.sha256(DEMO_ID.encode()).hexdigest())

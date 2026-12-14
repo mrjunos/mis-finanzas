@@ -143,3 +143,43 @@ class ConnectorTest(unittest.TestCase):
             self.assertEqual(authorized.status_code, 200)
             self.assertIn("TEST SHOP", authorized.text)
             self.assertIsNone(self.db.last)
+
+    def test_imported_scope_does_not_grant_unbounded_advanced_access(self):
+        store = self.store
+        base = store.lookup(MID)["transaction"]
+        for k, mid in enumerate(("0123456789abcdef", "1234567890abcdef")):
+            row = {**base, "source": {"provider": "gmail", "gmailMessageId": mid}, "card": "test-card"}
+            self.db.data[("finance_transactions", "gmail_" + mid)] = row
+        with self.assertRaises(ValueError):
+            FinanceConnector(store, imported_reads=True, imported_writes=True, grants=self.grants)
+        mode = FinanceConnector(store, imported_reads=True, imported_writes=True)
+        first = mode.lookup("0123456789abcdef")
+        self.assertEqual(mode.lookup("1234567890abcdef")["transaction"]["amount"], 12345)
+        self.assert_error("transaction_not_found", mode.lookup, MID)
+        self.assert_error("invalid_review_fields", mode.review, "0123456789abcdef",
+                          first["version"], {"date": "2026-12-13"}, CALLER)
+        self.assert_error("advanced_write_disabled", mode.advanced_apply, "0123456789abcdef",
+                          first["version"], {"amount": 1}, self.grant(), CALLER)
+        self.assertTrue(mode.review("0123456789abcdef", first["version"], {"title": "Updated"}, CALLER)["changed"])
+        self.assertEqual(mode.lookup("0123456789abcdef")["transaction"]["amount"], 12345)
+        self.assertEqual(mode.lookup("1234567890abcdef")["transaction"]["title"], base["title"])
+
+    def test_separate_advanced_toggle_preserves_audit_and_leaves_unrelated_fields(self):
+        mid = "0123456789abcdef"
+        row = {"amount": 12345, "date": "2026-12-14", "currency": "COP", "title": "Original",
+               "type": "debit", "source": {"provider": "gmail", "gmailMessageId": mid}, "card": "test-card"}
+        self.db.data[("finance_transactions", "gmail_" + mid)] = row
+        inactive = FinanceConnector(self.store, imported_reads=True, imported_writes=True)
+        self.assert_error("advanced_write_disabled", inactive.correct_advanced, mid,
+                          self.version, {"amount": 5000}, CALLER)
+        active = FinanceConnector(self.store, imported_reads=True, imported_writes=True, imported_advanced=True)
+        version = active.lookup(mid)["version"]
+        self.assert_error("unsupported_advanced_fields", active.correct_advanced, mid, version,
+                          {"card": "distant-account"}, CALLER)
+        result = active.correct_advanced(mid, version, {"amount": 13000}, CALLER)
+        self.assertEqual(result, {"changed": True, "fields": ["amount"]})
+        self.assertEqual(active.lookup(mid)["transaction"]["title"], "Original")
+        audit = self.db.last.writes[1][3]
+        self.assertEqual(audit["before"], {"amount": 12345})
+        self.assertEqual(audit["after"], {"amount": 13000})
+        self.assert_error("version_mismatch", active.correct_advanced, mid, version, {"amount": 13000}, CALLER)

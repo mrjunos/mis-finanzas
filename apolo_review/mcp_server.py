@@ -45,7 +45,7 @@ def build_app(connector, authenticate, *, allowed_hosts, discovery_only_without_
         return invoke(connector.lookup, gmail_message_id)
 
     if connector.writable:
-        @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False})
+        @server.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}, meta=auth_meta)
         def correct_review(gmail_message_id: str, version: str, changes: dict[str, str]) -> dict:
             """Update title, category, subcategory or reviewed status on an existing record."""
             return invoke(connector.review, gmail_message_id, version, changes, identity.get())
@@ -54,6 +54,13 @@ def build_app(connector, authenticate, *, allowed_hosts, discovery_only_without_
     def preview_advanced_correction(gmail_message_id: str, changes: dict) -> dict:
         """Preview proposed changes to the transaction date or COP amount. Does not write."""
         return invoke(connector.advanced_preview, gmail_message_id, changes)
+
+    if connector.advanced_writable:
+        @server.tool(annotations={"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False},
+                     meta=auth_meta)
+        def correct_advanced(gmail_message_id: str, version: str, changes: dict) -> dict:
+            """Correct the exact date or integer COP amount of an existing ledger entry with audit history."""
+            return invoke(connector.correct_advanced, gmail_message_id, version, changes, identity.get())
 
     if connector.writable and connector.grants is not None:
         @server.tool(annotations={"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False})
@@ -131,7 +138,10 @@ def create_app():
     grants = OwnerGrants(ed25519_verifier(public_key.encode()), audience=audience) if public_key else None
     connector = FinanceConnector(
         FirestoreStore(db, firestore.transactional, firestore.SERVER_TIMESTAMP),
-        read_scope=os.environ["REVIEW_PILOT_RECORD_SHA256"],
+        read_scope=os.environ.get("REVIEW_PILOT_RECORD_SHA256"),
         write_scope=os.environ.get("REVIEW_WRITE_RECORD_SHA256"), grants=grants,
+        imported_reads=os.environ.get("REVIEW_IMPORTED_READS") == "1",
+        imported_writes=os.environ.get("REVIEW_IMPORTED_WRITES") == "1",
+        imported_advanced=os.environ.get("REVIEW_IMPORTED_ADVANCED") == "1",
     )
     return build_app(connector, auth, allowed_hosts=os.environ["REVIEW_MCP_HOSTS"].split(","))
