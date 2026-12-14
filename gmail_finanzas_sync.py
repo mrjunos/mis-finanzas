@@ -209,7 +209,7 @@ def _prefetch_context(db):
                 'type': tx.get('type'),
             })
     except Exception as e:
-        print(f"⚠️ No se pudo traer el historial: {e}")
+        print("Importer processing detail omitted.")
 
     memoria = build_merchant_memory(historial)
     recientes = historial[:20]
@@ -293,7 +293,7 @@ Si la transacción no fue exitosa o no es una transacción individual, devuelve 
         # fijamos la clasificación desde la memoria (no toca amount/title/comments).
         datos_extraidos, info = apply_merchant_memory(datos_extraidos, memoria)
         if info:
-            print(f"🧩 Memoria de comercios ajustó {list(info['changed'])} para '{info['merchant']}' (visto {info['count']}×).")
+            print("Importer processing detail omitted.")
 
         # Validación contra catálogos (categoría válida, cuenta válida).
         datos_extraidos = validate_classification(datos_extraidos, nombres_categorias, cuentas)
@@ -301,7 +301,7 @@ Si la transacción no fue exitosa o no es una transacción individual, devuelve 
             datos_extraidos, source_text if source_text is not None else texto, cuentas)
         return datos_extraidos, cat_tree
     except Exception as e:
-        print(f"\n❌ Error analizando o interpretando la respuesta de Gemini: {e}")
+        print("Importer processing detail omitted.")
         return None, cat_tree
 
 
@@ -337,13 +337,13 @@ def registrar_transaccion(datos_ia, tx_dt, db, cat_tree, dry_run=False, email_id
             valid_subs = c.get('subcategories', [])
             break
     if subcategory and valid_subs and subcategory not in valid_subs:
-        print(f"⚠️ La IA devolvió la subcategoría '{subcategory}', inválida para '{category}'. Se ignora.")
+        print("Invalid category combination omitted.")
         subcategory = ''
 
     # Validar context
     context = datos_ia.get('context', 'personal')
     if context not in ('personal', 'business'):
-        print(f"⚠️ La IA devolvió un contexto inválido '{context}'. Se usa 'personal'.")
+        print("Invalid context replaced with personal default.")
         context = 'personal'
 
     nueva_transaccion = {
@@ -366,9 +366,7 @@ def registrar_transaccion(datos_ia, tx_dt, db, cat_tree, dry_run=False, email_id
         "status": "pending",
     }
 
-    print("\n📦 Datos a guardar en Firebase:")
-    for k, v in nueva_transaccion.items():
-        print(f"   {k}: {v}")
+    print("Transaction prepared.")
 
     if dry_run:
         print("🧪 DRY-RUN: no se escribe en Firebase ni se envía push.")
@@ -380,6 +378,7 @@ def registrar_transaccion(datos_ia, tx_dt, db, cat_tree, dry_run=False, email_id
             # imported record. Never overwrite a record edited by the user.
             doc_ref = db.collection('finance_transactions').document('gmail_' + email_id)
             marker = db.collection(PROCESSED_COLLECTION).document(email_id)
+            outbox = db.collection('finance_review_outbox').document(doc_ref.id)
             nueva_transaccion['source'] = {'provider': 'gmail', 'gmailMessageId': email_id}
             @firestore.transactional
             def create_once(transaction):
@@ -391,20 +390,27 @@ def registrar_transaccion(datos_ia, tx_dt, db, cat_tree, dry_run=False, email_id
                     raise RuntimeError('Existing deterministic document without processed marker; review required')
                 transaction.create(doc_ref, nueva_transaccion)
                 transaction.create(marker, {'processedAt': firestore.SERVER_TIMESTAMP, 'transactionId': doc_ref.id})
+                if os.getenv("FINANCE_REVIEW_OUTBOX", "off") == "on":
+                    transaction.create(outbox, {
+                        "schemaVersion": 1,
+                        "eventType": "finance.transaction.created",
+                        "transactionId": doc_ref.id,
+                        "createdAt": firestore.SERVER_TIMESTAMP,
+                    })
                 return True
             if not create_once(db.transaction()):
                 return True
         else:
             _, doc_ref = db.collection('finance_transactions').add(nueva_transaccion)
-        print(f"✅ Éxito: Registro guardado en Firebase (ID: {doc_ref.id})")
+        print("Importer processing detail omitted.")
         # El push es best-effort: nunca debe romper el sync.
         try:
             enviar_push_pending(db, doc_ref.id, nueva_transaccion)
         except Exception as e:
-            print(f"⚠️ No se pudo enviar la notificación push (no crítico): {e}")
+            print("Importer processing detail omitted.")
         return True
     except Exception as e:
-        print(f"❌ Error al guardar en Firebase: {e}")
+        print("Importer processing detail omitted.")
         return False
 
 
@@ -456,7 +462,7 @@ def enviar_push_pending(db, tx_id, tx):
         exc = resp.exception
         if isinstance(exc, messaging.UnregisteredError) or 'not-registered' in str(getattr(exc, 'code', '')).lower():
             db.collection('fcm_tokens').document(token).delete()
-            print(f"🧹 Token inválido eliminado: {token[:12]}…")
+            print("Invalid notification registration removed.")
 
 
 def mark_as_processed(service, msg_id, label_id_to_remove):
@@ -467,9 +473,9 @@ def mark_as_processed(service, msg_id, label_id_to_remove):
             id=msg_id,
             body={'removeLabelIds': [label_id_to_remove]}
         ).execute()
-        print(f"✅ Etiqueta removida del correo {msg_id}")
+        print("Importer processing detail omitted.")
     except Exception as e:
-        print(f"⚠️ Error intentando remover etiqueta: {e}")
+        print("Importer processing detail omitted.")
 
 
 def reprocess_last_emails(db, service, client, n, dry_run):
@@ -491,18 +497,18 @@ def reprocess_last_emails(db, service, client, n, dry_run):
 
     for i, msg_id in enumerate(ids, 1):
         print("\n" + "-" * 50)
-        print(f"📩 [{i}/{len(ids)}] Re-procesando correo {msg_id}")
+        print("Importer processing detail omitted.")
         try:
             message_data = service.users().messages().get(userId='me', id=msg_id, format='full').execute()
         except Exception as e:
-            print(f"⚠️ No se pudo traer el correo {msg_id} desde Gmail: {e}")
+            print("Importer processing detail omitted.")
             continue
 
         payload = message_data.get('payload', {})
         subject = next((h.get('value', '') for h in payload.get('headers', [])
                         if h.get('name', '').lower() == 'subject'), '')
         if looks_like_statement(subject):
-            print(f"🚫 Sería ignorado por el gate de extractos ('{subject[:60]}').")
+            print("Importer processing detail omitted.")
             continue
 
         internal_date_ms = int(message_data.get('internalDate', 0))
@@ -513,7 +519,7 @@ def reprocess_last_emails(db, service, client, n, dry_run):
 
         body_text = extract_email_body(payload)
         if not body_text:
-            print(f"⚠️ No se pudo extraer texto legible del correo {msg_id}")
+            print("Importer processing detail omitted.")
             continue
 
         sender = next((h.get('value', '') for h in payload.get('headers', [])
@@ -528,7 +534,7 @@ def reprocess_last_emails(db, service, client, n, dry_run):
                 db, sender, body_text, msg_id, firestore.transactional,
                 firestore.SERVER_TIMESTAMP, dry_run=dry_run)
         except Exception as error:
-            print(f"Withdrawal replay failed for {msg_id}; no label change: {error}")
+            print("Importer processing detail omitted.")
             continue
         if withdrawal is not None:
             print(f"Withdrawal replay outcome: {withdrawal['outcome']}")
@@ -538,7 +544,7 @@ def reprocess_last_emails(db, service, client, n, dry_run):
         if datos_ia:
             registrar_transaccion(datos_ia, tx_dt, db, cat_tree, dry_run=dry_run, email_id=msg_id)
         else:
-            print(f"⚠️ El correo {msg_id} falló en la interpretación por IA.")
+            print("Importer processing detail omitted.")
 
     print("\n🧪 Fin del modo prueba.")
 
@@ -553,8 +559,94 @@ def get_configured_label(db):
             if label:
                 return label
     except Exception as e:
-        print(f"⚠️ No se pudo leer gmailLabel de Firestore ({e}); uso '{DEFAULT_LABEL}'.")
+        print("Importer processing detail omitted.")
     return DEFAULT_LABEL
+
+
+def pending_ids(service, label_id, max_pages=10):
+    """Snapshot pending IDs before removing any labels so pagination stays stable."""
+    ids = []
+    token = None
+    for _ in range(max_pages):
+        options = {"userId": "me", "labelIds": [label_id], "maxResults": 25}
+        if token:
+            options["pageToken"] = token
+        page = service.users().messages().list(**options).execute()
+        ids.extend(message["id"] for message in page.get("messages", []))
+        token = page.get("nextPageToken")
+        if not token:
+            return list(dict.fromkeys(ids)), False
+    return list(dict.fromkeys(ids)), True
+
+
+def process_pending_message(db, service, client, label_id, msg_id, *, dry_run=False):
+    """Process a labelled message using the same rules on cron and push."""
+    if is_processed(db, msg_id):
+        if not dry_run:
+            mark_as_processed(service, msg_id, label_id)
+        return "existing"
+
+    message = service.users().messages().get(userId="me", id=msg_id, format="full").execute()
+    if label_id not in message.get("labelIds", []):
+        return "not_pending"
+    payload = message.get("payload", {})
+    headers = {h.get("name", "").lower(): h.get("value", "") for h in payload.get("headers", [])}
+
+    def ignore():
+        if not dry_run:
+            save_processed_email(db, msg_id)
+            mark_as_processed(service, msg_id, label_id)
+        return "ignored"
+
+    if looks_like_statement(headers.get("subject", "")):
+        return ignore()
+    body = extract_email_body(payload)
+    if not body:
+        return "retry"
+    sender = headers.get("from", "")
+    if is_third_party_uber_rides_alert(sender, body):
+        return ignore()
+
+    withdrawal = process_withdrawal(
+        db, sender, body, msg_id, firestore.transactional,
+        firestore.SERVER_TIMESTAMP, dry_run=dry_run,
+    )
+    if withdrawal is not None:
+        if not withdrawal["removeLabel"]:
+            return "held"
+        if not dry_run:
+            mark_as_processed(service, msg_id, label_id)
+        return "processed"
+
+    internal_ms = int(message.get("internalDate", 0))
+    tx_dt = (
+        datetime.datetime.fromtimestamp(internal_ms / 1000, tz=BOGOTA)
+        if internal_ms else datetime.datetime.now(BOGOTA)
+    )
+    data, tree = procesar_texto_con_ia(body[:MAX_BODY_CHARS], db, client, source_text=body)
+    if not data:
+        return "retry"
+    if data.get("type") == "ignore":
+        return ignore()
+    if not registrar_transaccion(data, tx_dt, db, tree, dry_run=dry_run, email_id=msg_id):
+        return "retry"
+    if not dry_run:
+        mark_as_processed(service, msg_id, label_id)
+    return "processed"
+
+
+def drain_pending(db, service, client, label_id, *, dry_run=False, max_pages=10):
+    ids, has_more = pending_ids(service, label_id, max_pages=max_pages)
+    counts = {}
+    for msg_id in ids:
+        try:
+            outcome = process_pending_message(db, service, client, label_id, msg_id, dry_run=dry_run)
+        except Exception as error:
+            # Never retry by dropping the label or logging raw bank content.
+            print(f"Pending message retained: {type(error).__name__}")
+            outcome = "retry"
+        counts[outcome] = counts.get(outcome, 0) + 1
+    return {"counts": counts, "has_more": has_more}
 
 
 def main():
@@ -594,103 +686,10 @@ def main():
         return
     print(f"✅ Etiqueta encontrada en servidor: {label_id}")
 
-    print(f"📫 Buscando correos con la etiqueta '{label_name}'...")
-    query = f"label:{label_name}"
-    results = service.users().messages().list(userId='me', q=query).execute()
-    messages = results.get('messages', [])
-
-    if not messages:
-        print("✅ No se encontraron correos pendientes para procesar.")
-        return
-
-    for msg in messages:
-        msg_id = msg['id']
-
-        if is_processed(db, msg_id):
-            print(f"⏭️ El correo {msg_id} ya fue procesado pero sigue etiquetado. Removiendo etiqueta...")
-            if not args.dry_run:
-                mark_as_processed(service, msg_id, label_id)
-            continue
-
-        print("\n" + "-" * 50)
-        print(f"📩 Procesando nuevo correo: {msg_id}")
-
-        # Descargar el correo completo
-        message_data = service.users().messages().get(userId='me', id=msg_id, format='full').execute()
-        payload = message_data.get('payload', {})
-
-        # Gate barato pre-LLM: los extractos / estados de cuenta no son
-        # transacciones individuales. Se detectan por asunto y se descartan
-        # sin gastar una llamada al modelo.
-        subject = next((h.get('value', '') for h in payload.get('headers', [])
-                        if h.get('name', '').lower() == 'subject'), '')
-        if looks_like_statement(subject):
-            print(f"🚫 El correo parece un extracto/estado de cuenta ('{subject[:60]}'). Se ignora sin llamar al LLM.")
-            if not args.dry_run:
-                mark_as_processed(service, msg_id, label_id)
-                save_processed_email(db, msg_id)
-            continue
-
-        # Momento del correo (≈ momento de la transacción) en hora local de Colombia.
-        # internalDate viene en epoch ms UTC; lo convertimos a UTC-5 (Colombia no
-        # tiene horario de verano). De aquí salen la fecha y la hora que guardamos.
-        internal_date_ms = int(message_data.get('internalDate', 0))
-        tx_dt = (
-            datetime.datetime.fromtimestamp(internal_date_ms / 1000.0, tz=BOGOTA)
-            if internal_date_ms else datetime.datetime.now(BOGOTA)
-        )
-
-        body_text = extract_email_body(payload)
-        if not body_text:
-            print(f"⚠️ No se pudo extraer texto legible del correo {msg_id}")
-            # Lo marcamos procesado de todas formas para no ciclar en correos vacíos
-            if not args.dry_run:
-                mark_as_processed(service, msg_id, label_id)
-                save_processed_email(db, msg_id)
-            continue
-
-        # Gate barato pre-LLM: alertas de terceros (banco) sobre cargos de Uber
-        # Rides — solo el recibo de Uber mismo debe crear la transacción (evita
-        # "fantasmas" por viajes solicitados pero nunca completados).
-        sender = next((h.get('value', '') for h in payload.get('headers', [])
-                        if h.get('name', '').lower() == 'from'), '')
-        if is_third_party_uber_rides_alert(sender, body_text):
-            print(f"🚫 Alerta de un tercero sobre un cargo de Uber Rides ('{sender[:60]}'). "
-                  f"Se ignora sin llamar al LLM: solo el recibo de Uber crea la transacción.")
-            if not args.dry_run:
-                mark_as_processed(service, msg_id, label_id)
-                save_processed_email(db, msg_id)
-            continue
-
-        # A withdrawal is a movement to cash, never a model-inferred expense.
-        try:
-            withdrawal = process_withdrawal(
-                db, sender, body_text, msg_id, firestore.transactional,
-                firestore.SERVER_TIMESTAMP, dry_run=args.dry_run)
-        except Exception as error:
-            print(f"Withdrawal processing failed for {msg_id}; email retained for retry: {error}")
-            continue
-        if withdrawal is not None:
-            print(f"Withdrawal outcome: {withdrawal['outcome']}")
-            if withdrawal['removeLabel'] and not args.dry_run:
-                mark_as_processed(service, msg_id, label_id)
-            continue
-
-        # Limitar el tamaño del texto enviado al modelo
-        truncated_text = body_text[:MAX_BODY_CHARS]
-        print(f"📄 Texto detectado (resumen): {truncated_text[:100].replace(chr(10), ' ')}...")
-
-        datos_ia, cat_tree = procesar_texto_con_ia(truncated_text, db, client, source_text=body_text)
-
-        if datos_ia:
-            success = registrar_transaccion(datos_ia, tx_dt, db, cat_tree, dry_run=args.dry_run, email_id=msg_id)
-            if success and not args.dry_run:
-                if datos_ia.get('type') == 'ignore':
-                    save_processed_email(db, msg_id)
-                mark_as_processed(service, msg_id, label_id)
-        else:
-            print(f"⚠️ El correo {msg_id} falló en la interpretación por IA. Se mantendrá la etiqueta para reintentar luego.")
+    result = drain_pending(db, service, client, label_id, dry_run=args.dry_run)
+    print(f"Pending scan complete: {result}")
 
 
 if __name__ == '__main__':
     main()
+
