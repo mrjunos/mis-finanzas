@@ -27,7 +27,9 @@ service cloud.firestore {
       // Only authenticated users inside the whitelist can access financial data
       allow read, write: if isUserAllowed()
                          && collectionId != 'gmail_auth'
-                         && collectionId != 'processed_gmail_ids';
+                         && collectionId != 'processed_gmail_ids'
+                         && collectionId != 'finance_review_outbox'
+                         && collectionId != 'apolo_finance_review_audit';
     }
   }
 }
