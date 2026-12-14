@@ -1,5 +1,6 @@
 """A public OAuth discovery route and an authenticated synthetic-only MCP demo."""
 import hashlib
+import logging
 import os
 from urllib.parse import urlsplit
 
@@ -32,15 +33,20 @@ def build_jwt_auth(issuer, resource, jwks, allowed_subject=None):
         if scheme.lower() != "bearer" or not 0 < len(token) <= 8192:
             raise ApiError(401, "authentication_required")
         try:
+            if token.count(".") != 2:
+                logging.warning("Finance demo OAuth: bearer format is not JWT")
+                raise jwt.InvalidTokenError()
             header = jwt.get_unverified_header(token)
             if header.get("typ") != "at+jwt" or header.get("alg") != "RS256":
+                logging.warning("Finance demo OAuth: JWT type or algorithm rejected")
                 raise jwt.InvalidTokenError()
             key = jwks.get_signing_key_from_jwt(token).key
             claims = jwt.decode(token, key, algorithms=["RS256"], issuer=issuer, audience=resource,
                                 options={"require": ["exp", "iat", "iss", "aud", "sub"]})
             if claims["aud"] not in (resource, [resource]):
                 raise jwt.InvalidTokenError()
-        except (jwt.PyJWTError, ValueError, UnicodeError):
+        except (jwt.PyJWTError, ValueError, UnicodeError) as error:
+            logging.warning("Finance demo OAuth: access token rejected (%s)", type(error).__name__)
             raise ApiError(401, "invalid_access_token") from None
         if not isinstance(claims["sub"], str) or not claims["sub"] or (
             allowed_subject and claims["sub"] != allowed_subject
@@ -74,7 +80,7 @@ def create_app():
         async def challenge(message):
             if message["type"] == "http.response.start" and message.get("status") == 401:
                 message = {**message, "headers": [*message.get("headers", []),
-                           (b"www-authenticate", f'Bearer resource_metadata="{metadata_url}"'.encode())]}
+                           (b"www-authenticate", f'Bearer resource_metadata="{metadata_url}", scope="openid"'.encode())]}
             await send(message)
         return await app(scope, receive, challenge)
 
