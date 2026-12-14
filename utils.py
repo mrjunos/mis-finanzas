@@ -10,7 +10,7 @@ LOCAL_CREDENTIALS_FILE = os.path.join(
 )
 
 
-def conectar_db():
+def conectar_db(*, use_adc=False):
     """Conecta a Firestore.
 
     Usa FIREBASE_ADMIN_SDK_JSON (contenido JSON de la service account) si está
@@ -19,7 +19,9 @@ def conectar_db():
     """
     if not firebase_admin._apps:
         sa_json = os.environ.get('FIREBASE_ADMIN_SDK_JSON')
-        if sa_json:
+        if use_adc:
+            cred = credentials.ApplicationDefault()
+        elif sa_json:
             cred = credentials.Certificate(json.loads(sa_json))
         elif os.path.exists(LOCAL_CREDENTIALS_FILE):
             cred = credentials.Certificate(LOCAL_CREDENTIALS_FILE)
@@ -31,3 +33,4 @@ def conectar_db():
             )
         firebase_admin.initialize_app(cred)
     return firestore.client()
+
