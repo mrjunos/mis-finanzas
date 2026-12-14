@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt requirements-mcp.txt ./
+RUN pip install --no-cache-dir -r requirements-mcp.txt
+RUN useradd --system --uid 10001 connector
+COPY review_api.py advanced.py connector_core.py mcp_server.py ./
+USER 10001
+CMD ["sh", "-c", "exec uvicorn mcp_server:create_app --factory --host 0.0.0.0 --port ${PORT:-8080} --no-access-log"]

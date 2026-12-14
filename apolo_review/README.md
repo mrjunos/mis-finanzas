@@ -80,3 +80,32 @@ The tests use the WSGI HTTP entry point and an in-memory store; they do not
 create credentials, call Google, or access any existing account. Cloud Run
 IAM, actual Firestore transaction semantics, production account config and
 Dot connector invocation remain unverified until the staged integration.
+
+## Private MCP connector pilot
+
+Build with `Dockerfile.mcp`. Keep Cloud Run invocation authenticated; the app
+also pins the token audience, verified email and immutable subject. Set
+`REVIEW_MCP_HOSTS` to exact serving hostnames and `REVIEW_PILOT_RECORD_SHA256`
+to the one allowed record. Leave the write scope and owner approval public key
+unset in the first deployment. This yields lookup and advanced preview only.
+No anonymous endpoint or lock bypass is needed.
+
+The ordinary tool writes the existing title, category/subcategory or reviewed
+status under the matching single-record write switch. The separate advanced
+tool initially supports date or an integer COP amount for an existing
+credit/debit, not transfer repair, deletion, or moving money. It needs the
+same exact record scope and an Ed25519 grant from a distinct owner approval
+service. The connector only has the public key. Grants bind operation, actor,
+audience, record, version, exact fields/values and expiry (up to 10 minutes).
+A Firestore transaction enforces version and one-time approval ID and writes
+the audit entry atomically. The owner signer is not exposed as an MCP tool;
+deploy an independently authenticated approval UI before enabling it.
+Production OAuth registration and the owner signer are not provided by the
+Cloud Run identity-only staging transport.
+
+To test both paths locally with synthetic data:
+
+```sh
+python -m pip install -r requirements-mcp.txt
+PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -v
+```

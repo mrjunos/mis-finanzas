@@ -206,6 +206,41 @@ class FirestoreStore:
         return apply(self.db.transaction())
 
 
+    def advanced_preview(self, mid, changes):
+        from advanced import plan_for
+
+        snapshot = self._ref(mid).get()
+        data = self._read(snapshot, mid)
+        patch = plan_for(data, changes)
+        return {"version": _version(snapshot), "before": {k: data.get(k) for k in patch}, "after": patch}
+
+    def advanced_apply(self, mid, expected, changes, actor, jti):
+        from advanced import plan_for
+
+        ref = self._ref(mid)
+        audit_ref = self.db.collection("apolo_finance_review_audit").document("advanced_" + jti)
+
+        @self.transactional
+        def apply(transaction):
+            snapshot = ref.get(transaction=transaction)
+            data = self._read(snapshot, mid)
+            if _version(snapshot) != expected:
+                raise ApiError(412, "version_mismatch")
+            if audit_ref.get(transaction=transaction).exists:
+                raise ApiError(409, "approval_already_used")
+            patch = plan_for(data, changes)
+            if not patch:
+                raise ApiError(409, "no_changes_to_apply")
+            transaction.update(ref, patch)
+            transaction.create(audit_ref, {
+                "transactionId": ref.id, "actor": actor, "operation": "advanced_correction",
+                "before": {k: data.get(k) for k in patch}, "after": patch,
+                "previousVersion": expected, "reviewedAt": self.server_timestamp,
+            })
+            return {"changed": True, "fields": sorted(patch)}
+        return apply(self.db.transaction())
+
+
 def google_authenticator(audience, actor_email, actor_subject):
     from google.auth.transport.requests import Request
     from google.oauth2.id_token import verify_oauth2_token
