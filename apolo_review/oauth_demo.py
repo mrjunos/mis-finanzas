@@ -66,7 +66,7 @@ def create_app():
     jwks = jwt.PyJWKClient(issuer + "/.well-known/jwks.json", timeout=4)
     app = build_app(FinanceConnector(DemoStore(), read_scope=hashlib.sha256(DEMO_ID.encode()).hexdigest()),
                     build_jwt_auth(issuer, resource, jwks, os.environ.get("MCP_OWNER_SUBJECT")),
-                    allowed_hosts=[info.netloc])
+                    allowed_hosts=[info.netloc], discovery_only_without_token=True)
 
     async def oauth_resource(scope, receive, send):
         if scope["type"] == "http" and scope.get("path") in (

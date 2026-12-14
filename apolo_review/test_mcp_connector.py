@@ -123,3 +123,23 @@ class ConnectorTest(unittest.TestCase):
                                  json={"id": 1, "jsonrpc": "2.0", "method": "tools/list"})
         self.assertEqual({x["name"] for x in result.json()["result"]["tools"]},
                          {"lookup_transaction", "preview_advanced_correction"})
+
+    def test_anonymous_discovery_does_not_allow_calls(self):
+        readonly = FinanceConnector(self.store, read_scope=HASH)
+        with TestClient(build_app(readonly, auth, allowed_hosts=["testserver"],
+                                  discovery_only_without_token=True)) as client:
+            headers = {"Accept": "application/json, text/event-stream"}
+            listing = client.post("/mcp", headers=headers,
+                                  json={"id": 1, "jsonrpc": "2.0", "method": "tools/list"})
+            self.assertEqual(listing.status_code, 200)
+            names = {item["name"]: item for item in listing.json()["result"]["tools"]}
+            self.assertEqual(names["lookup_transaction"]["_meta"]["securitySchemes"],
+                             [{"type": "oauth2", "scopes": ["openid"]}])
+            args = {"name": "lookup_transaction", "arguments": {"gmail_message_id": MID}}
+            method = {"id": 2, "jsonrpc": "2.0", "method": "tools/call", "params": args}
+            self.assertEqual(client.post("/mcp", headers=headers, json=method).status_code, 401)
+            authorized = client.post("/mcp", headers={**headers, "Authorization": "Bearer synthetic"},
+                                     json=method)
+            self.assertEqual(authorized.status_code, 200)
+            self.assertIn("TEST SHOP", authorized.text)
+            self.assertIsNone(self.db.last)

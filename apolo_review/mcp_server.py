@@ -1,4 +1,5 @@
 """Private MCP transport; never configure unauthenticated Cloud Run ingress."""
+import json
 import os
 from contextvars import ContextVar
 
@@ -7,8 +8,12 @@ from connector_core import FinanceConnector
 from review_api import ApiError, FirestoreStore, google_authenticator
 
 
-def build_app(connector, authenticate, *, allowed_hosts):
-    from mcp.server.fastmcp import FastMCP
+def build_app(connector, authenticate, *, allowed_hosts, discovery_only_without_token=False):
+    try:
+        from mcp.server import MCPServer
+    except ImportError:
+        MCPServer = None
+        from mcp.server.fastmcp import FastMCP
     from mcp.server.transport_security import TransportSecuritySettings
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse
@@ -16,12 +21,17 @@ def build_app(connector, authenticate, *, allowed_hosts):
     identity = ContextVar("finance_actor")
     if not allowed_hosts or any(not host or "*" in host for host in allowed_hosts):
         raise ValueError("An exact MCP host allowlist is required")
-    server = FastMCP(
-        "Mis Finanzas", stateless_http=True, json_response=True,
-        transport_security=TransportSecuritySettings(
-            enable_dns_rebinding_protection=True, allowed_hosts=allowed_hosts, allowed_origins=[],
-        ),
+    transport = TransportSecuritySettings(
+        enable_dns_rebinding_protection=True, allowed_hosts=allowed_hosts, allowed_origins=[],
     )
+    if MCPServer:
+        server = MCPServer("Mis Finanzas", version="0.1.1")
+        asgi_options = {"stateless_http": True, "json_response": True, "transport_security": transport,
+                        "max_request_body_size": 16384}
+    else:
+        server = FastMCP("Mis Finanzas", stateless_http=True, json_response=True, transport_security=transport)
+        asgi_options = {}
+    auth_meta = {"securitySchemes": [{"type": "oauth2", "scopes": ["openid"]}]} if discovery_only_without_token else None
 
     def invoke(fn, *args):
         try:
@@ -29,7 +39,7 @@ def build_app(connector, authenticate, *, allowed_hosts):
         except ApiError as err:
             return {"ok": False, "status": err.status, "code": err.code}
 
-    @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False})
+    @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False}, meta=auth_meta)
     def lookup_transaction(gmail_message_id: str) -> dict:
         """Consult the existing ledger record corresponding to a Gmail notification."""
         return invoke(connector.lookup, gmail_message_id)
@@ -40,7 +50,7 @@ def build_app(connector, authenticate, *, allowed_hosts):
             """Update title, category, subcategory or reviewed status on an existing record."""
             return invoke(connector.review, gmail_message_id, version, changes, identity.get())
 
-    @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False})
+    @server.tool(annotations={"readOnlyHint": True, "openWorldHint": False}, meta=auth_meta)
     def preview_advanced_correction(gmail_message_id: str, changes: dict) -> dict:
         """Preview proposed changes to the transaction date or COP amount. Does not write."""
         return invoke(connector.advanced_preview, gmail_message_id, changes)
@@ -53,7 +63,7 @@ def build_app(connector, authenticate, *, allowed_hosts):
             return invoke(connector.advanced_apply, gmail_message_id, version, changes,
                           owner_approval, identity.get())
 
-    app = server.streamable_http_app()
+    app = server.streamable_http_app(**asgi_options)
 
     async def protected(scope, receive, send):
         if scope["type"] != "http":
@@ -64,6 +74,31 @@ def build_app(connector, authenticate, *, allowed_hosts):
         if origins:
             return await JSONResponse({"error": "origin_not_allowed"}, 403)(scope, receive, send)
         try:
+            if not auth and discovery_only_without_token and scope.get("method") == "POST" and scope.get("path") == "/mcp":
+                chunks = bytearray()
+                while True:
+                    part = await receive()
+                    if part["type"] != "http.request":
+                        return
+                    chunks.extend(part.get("body", b""))
+                    if len(chunks) > 16384:
+                        return await JSONResponse({"error": "body_too_large"}, 413)(scope, receive, send)
+                    if not part.get("more_body"):
+                        break
+                try:
+                    request = json.loads(chunks)
+                    method = request.get("method") if isinstance(request, dict) else None
+                except (ValueError, UnicodeError, RecursionError):
+                    method = None
+                if method in {"initialize", "server/discover", "tools/list", "ping", "notifications/initialized"}:
+                    sent = False
+                    async def replay():
+                        nonlocal sent
+                        if sent:
+                            return await receive()
+                        sent = True
+                        return {"type": "http.request", "body": bytes(chunks), "more_body": False}
+                    return await app(scope, replay, send)
             if len(auth) != 1:
                 raise ApiError(401, "authentication_required")
             actor = await run_in_threadpool(authenticate, auth[0].decode("ascii"))
