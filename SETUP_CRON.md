@@ -1,6 +1,8 @@
-# Gmail → Firebase Sync — Setup
+# Gmail → Firebase Sync — Legacy GitHub Runner
 
-The sync (`gmail_finanzas_sync.py`) runs on a **GitHub Actions scheduled workflow** every ~10 minutes. It imports bank transactions from Gmail into Firestore, using the **Google Gemini API** to parse unstructured email content into structured financial data.
+> The deployed instance now imports through Cloud Run. This document describes the legacy GitHub runner, which is disabled there and retained for self-hosting or rollback. See [Cloud Run import and recovery](./docs/cloud-run-import.md) before enabling it.
+
+When enabled, the legacy sync (`gmail_finanzas_sync.py`) is configured to run as a **GitHub Actions scheduled workflow** every 10 minutes. Scheduled runs may start later. It imports bank transactions from Gmail into Firestore, using the **Google Gemini API** to parse unstructured email content into structured financial data.
 
 There is no local machine or cron involved — once set up, it runs entirely on GitHub's infrastructure.
 

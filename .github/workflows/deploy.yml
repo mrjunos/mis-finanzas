@@ -17,6 +17,8 @@ jobs:
       deployments: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -63,7 +65,33 @@ jobs:
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
           VITE_FCM_VAPID_KEY: ${{ secrets.VITE_FCM_VAPID_KEY }}
+      - name: Check whether Firebase Hosting needs publishing
+        id: hosting
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "Cannot determine the base commit; publication was not attempted." >&2
+            exit 1
+          fi
+
+          changes=$(mktemp)
+          trap 'rm -f "$changes"' EXIT
+          git diff --name-only --no-renames -z "$BASE_SHA" HEAD -- > "$changes"
+
+          publish=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              README.md|SETUP_CRON.md|UPGRADING.md|docs/*|.github/workflows/deploy.yml) ;;
+              *) publish=true; break ;;
+            esac
+          done < "$changes"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
       - name: Deploy
+        if: steps.hosting.outputs.publish == 'true'
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: '${{ secrets.GITHUB_TOKEN }}'

@@ -8,27 +8,24 @@ Personal finance management app with an AI-powered transaction pipeline. Bank no
 
 ## How It Works
 
-```
-Gmail (bank emails)
-      ↓  [Gmail API + label filter]
-Email Parser
-      ↓  [BeautifulSoup]
-Gemini (gemini-3.1-flash-lite)
-      ↓  [Structured JSON extraction]
-Firestore
-      ↓
-React Dashboard
+```text
+Gmail (bank email tagged PendingBot)
+  -> Gmail watch -> Pub/Sub (change notification)
+  -> Cloud Run (Python importer) -> Gemini (classification when needed)
+  -> Firestore (transaction + processed marker) -> React dashboard
+
+Cloud Scheduler -> the same Cloud Run importer (15-minute catch-up)
 ```
 
-A GitHub Actions workflow runs every ~10 minutes and processes any email tagged with the configured Gmail label (default `Bancos/PendingBot`, editable in the app under Settings → Finanzas):
+1. **Gmail notifies** Pub/Sub that the watched mailbox changed. The notification is not the email body and does not contain the transaction.
+2. **Pub/Sub calls** the private Cloud Run service. The importer reads emails with the configured label (default: `Bancos/PendingBot`, editable in Settings → Finanzas).
+3. **The importer applies the mail rules first.** It skips statement notices and bank-only Uber ride alerts; when classification is needed, Gemini proposes structured transaction fields.
+4. **Firestore saves the transaction and its processed marker together.** Repeated deliveries do not create another transaction for the same email. The importer removes the pending label only after a terminal outcome; retryable failures remain pending.
+5. **The dashboard shows the result.** Imported transactions can be reviewed and corrected; the initial classification is a suggestion, not a source of truth.
 
-1. **Fetches** emails via the Gmail API
-2. **Parses** the raw HTML body with BeautifulSoup
-3. **Sends** the text to Gemini, which extracts a structured transaction (type, amount, category, subcategory, context, date, ...) in a single call
-4. **Writes** the result to Firestore
-5. **Removes** the Gmail label and records the message ID in the `processed_gmail_ids` Firestore collection
+The deployed instance uses Cloud Run as its primary importer. A scheduled catch-up covers missed or delayed notifications, and a separate daily job renews Gmail watch. Neither depends on a laptop. **Gmail Finance Sync** in GitHub Actions is disabled in this instance and retained as a rollback option. Firebase Hosting CI/CD is unchanged.
 
-The pipeline is fully serverless — it runs on GitHub Actions, so no local machine is needed.
+See [Cloud Run import and recovery](./docs/cloud-run-import.md) for responsibilities, verification, and rollback. The deployed Cloud Run code is currently on the [cutover branch](https://github.com/mrjunos/mis-finanzas/tree/apolo/finance-cloud-run-cutover), separate from this documentation change.
 
 ---
 
@@ -40,25 +37,25 @@ The pipeline is fully serverless — it runs on GitHub Actions, so no local mach
 | Auth & DB | Firebase Auth + Firestore |
 | AI / LLM | Google Gemini API (`gemini-3.1-flash-lite`) |
 | Email pipeline | Python 3.12, Gmail API, BeautifulSoup |
-| Automation | GitHub Actions (scheduled workflow, every ~10 min) |
+| Import automation | Gmail watch, Pub/Sub, Cloud Run, Cloud Scheduler |
 | CI/CD | GitHub Actions (deploy to Firebase Hosting on merge to `main`) |
 
 ---
 
 ## Features
 
-- **Automatic transaction import** from Gmail — zero manual entry
+- **Automatic transaction import** from labeled Gmail messages
 - **Multi-context view** — personal, business, and unified finance tracking
 - **Budgets (Presupuestos)** — set and track spending limits by category
 - **Insights** — spending patterns and cash flow overview
-- **Serverless pipeline** — runs on GitHub Actions, no laptop required
+- **Serverless pipeline** — runs on Google Cloud, no laptop required
 - **Cross-run deduplication** — processed email IDs stored in Firestore
 
 ---
 
 ## Setup
 
-> **Full step-by-step setup** (GitHub secrets, OAuth token, Firestore rules): see [`SETUP_CRON.md`](./SETUP_CRON.md)
+> **Live importer and runbook:** see [Cloud Run import and recovery](./docs/cloud-run-import.md). [`SETUP_CRON.md`](./SETUP_CRON.md) describes the legacy GitHub runner and its fallback setup.
 
 ### Frontend — quick start
 
@@ -98,27 +95,26 @@ The app is self-hostable — each instance runs against its own Firebase project
      (`firebase init hosting:github` can generate it)
 6. **First login = admin:** the first Google account that signs in bootstraps the
    `finance_settings/users` whitelist automatically; add more allowed emails from there.
-7. **Gmail sync pipeline (optional):** set the `GEMINI_API_KEY` and
-   `FIREBASE_ADMIN_SDK_JSON` secrets and follow [`SETUP_CRON.md`](./SETUP_CRON.md).
+7. **Gmail sync pipeline (optional):** follow [the Cloud Run operational guide](./docs/cloud-run-import.md). If you choose the legacy GitHub runner instead, use [`SETUP_CRON.md`](./SETUP_CRON.md).
 
 ### Email pipeline
 
-The sync runs automatically on GitHub Actions; see [`SETUP_CRON.md`](./SETUP_CRON.md) for the one-time setup. To run it locally for testing:
+For isolated testing, run the Python tests without production credentials. The legacy CLI is still available for self-hosted setup and recovery. The CLI is a **writer unless invoked with `--dry-run`**; do not run it against a live mailbox just to test connectivity.
 
 ```bash
-pip install -r requirements.txt
-# requires GEMINI_API_KEY and FIREBASE_ADMIN_SDK_JSON environment variables
-python3 gmail_finanzas_sync.py
+# With the Cloud Run cutover code checked out
+python3 -m unittest discover -p 'test_finance*.py'
 ```
 
 ---
 
 ## CI/CD
 
-Merging a PR into `main` automatically triggers a deploy to Firebase Hosting via GitHub Actions.
+GitHub Actions runs the checks on pull requests to `main` and on pushes to `main`. It only publishes to Firebase Hosting when the changed files include more than the standalone documentation or the deploy workflow itself. Docs-only changes run the same checks without publishing a preview or updating the live site.
 
 ```
-PR merged to main → GitHub Actions → Firebase Hosting deploy
+PR or push to main → GitHub Actions checks
+                         └─ publish only when the change can affect the site
 ```
 
 All significant changes must go through a PR — no direct pushes to `main`.
@@ -137,6 +133,7 @@ All significant changes must go through a PR — no direct pushes to `main`.
 ├── utils.py                  # Shared Firestore connection helper
 ├── bootstrap_token.py        # One-time: seed/refresh the Gmail OAuth token in Firestore
 ├── requirements.txt          # Python dependencies
-├── .github/workflows/        # gmail_sync.yml (sync cron) + deploy.yml (hosting)
-└── SETUP_CRON.md             # Full pipeline setup and operations guide
+├── .github/workflows/        # gmail_sync.yml (fallback) + deploy.yml (hosting)
+├── docs/cloud-run-import.md # Live importer architecture and recovery
+└── SETUP_CRON.md             # Legacy GitHub runner setup
 ```
