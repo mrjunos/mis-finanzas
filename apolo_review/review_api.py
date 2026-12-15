@@ -9,7 +9,9 @@ from http import HTTPStatus
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}", re.ASCII)
 FIELDS = ("title", "category", "subcategory", "status")
-VIEW = ("date", "amount", "currency", "type", *FIELDS)
+VIEW = ("date", "amount", "currency", *FIELDS)
+READ_TYPES = ("debit", "credit", "transfer")
+READ_CONTEXTS = ("personal", "business")
 MAX_BODY = 4096
 
 
@@ -18,8 +20,37 @@ class ApiError(Exception):
         self.status, self.code = status, code
 
 
+def safe_account_label(value):
+    """Return a short private ledger alias, never an unmasked account number."""
+    if (not isinstance(value, str) or not 1 <= len(value) <= 96
+            or not value.isprintable() or "@" in value or "://" in value):
+        return None
+    value = value.strip()
+    if value.casefold() in ("", "general", "unknown", "sin especificar"):
+        return None
+    return re.sub(r"\d(?:[ .-]*\d){4,}",
+                  lambda match: "••••" + "".join(filter(str.isdigit, match.group()))[-4:],
+                  value)
+
+
 def projection(data):
-    return {key: data[key] for key in VIEW if key in data}
+    result = {key: data[key] for key in VIEW if key in data}
+    movement_type = "transfer" if data.get("isTransfer") is True else data.get("type")
+    if movement_type in READ_TYPES:
+        result["type"] = movement_type
+    context = data.get("context")
+    if context in READ_CONTEXTS:
+        result["context"] = context
+    account = safe_account_label(data.get("card"))
+    if account and movement_type in ("debit", "transfer"):
+        result["originAccount"] = account
+    if account and movement_type == "credit":
+        result["destinationAccount"] = account
+    if movement_type == "transfer":
+        dest = safe_account_label(data.get("destinationCard"))
+        if dest:
+            result["destinationAccount"] = dest
+    return result
 
 
 def patch_for(data, update, categories, accounts):
