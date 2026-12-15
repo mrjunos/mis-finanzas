@@ -9,7 +9,8 @@ from detail import OBJECT, build_snapshot, entry
 EVENT_TYPE = "google.cloud.firestore.document.v1.written"
 EVENT_LIMIT = 3_000_000
 SNAPSHOT_NAME = "monthly-summary-v1.json"
-FIELDS = ("context", "type", "currency", "isTransfer", "date", "amount", "category", "title")
+TOTAL_FIELDS = ("context", "type", "currency", "isTransfer", "date", "amount", "category")
+DETAIL_FIELDS = TOTAL_FIELDS + ("title", "subcategory", "comments", "merchant", "description", "concept")
 
 
 def decode_docs(body):
@@ -32,7 +33,7 @@ def project_fields(fields):
             return value(field.map_value.fields.get("name"))
         return None
 
-    return {key:value(fields.get(key)) for key in FIELDS}
+    return {key:value(fields.get(key)) for key in DETAIL_FIELDS}
 
 
 def needs_refresh(docs, project, today, detail_enabled=False):
@@ -67,7 +68,7 @@ def create_writer(db, bucket, detail_enabled=False):
                 except NotFound:
                     prior, generation = None, 0
                 current[name] = (prior, generation)
-            fields = FIELDS if detail_enabled else FIELDS[:-1]
+            fields = DETAIL_FIELDS if detail_enabled else TOTAL_FIELDS
             rows = list(projected_rows(db, today, fields))
             snapshots = {SNAPSHOT_NAME: aggregate(rows, today)}
             if detail_enabled:
@@ -134,4 +135,5 @@ def create_app():
     bucket = storage.Client(project=project).bucket(os.environ["WIDGET_BUCKET"])
     detail_enabled = os.environ.get("WIDGET_DETAIL_ENABLED") == "1"
     return build_app(project, create_writer(db, bucket, detail_enabled), detail_enabled=detail_enabled)
+
 
