@@ -9,7 +9,7 @@ from summary import BOGOTA, WINDOW, aggregate, shift_month
 FIELDS = ("context","type","currency","isTransfer","date","amount","category")
 
 
-def projected_rows(db, today):
+def projected_rows(db, today, fields=FIELDS):
     first, last = shift_month(today, 1-WINDOW), shift_month(today, 1)
     col = db.collection("finance_transactions")
     ranges = (
@@ -17,7 +17,7 @@ def projected_rows(db, today):
         (dt.datetime.combine(first,dt.time(),BOGOTA),dt.datetime.combine(last,dt.time(),BOGOTA)),
     )
     for lo, hi in ranges:
-        q = col.where(filter=FieldFilter("date",">=",lo)).where(filter=FieldFilter("date","<",hi)).select(FIELDS)
+        q = col.where(filter=FieldFilter("date",">=",lo)).where(filter=FieldFilter("date","<",hi)).select(fields)
         yield from (snapshot.to_dict() for snapshot in q.stream(timeout=25))
 
 
@@ -32,3 +32,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
