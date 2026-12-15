@@ -8,7 +8,7 @@ import time
 from urllib.parse import urlsplit
 
 from advanced import validate_patch
-from review_api import ApiError, ID_RE, parse_update
+from review_api import READ_CONTEXTS, READ_TYPES, ApiError, ID_RE, parse_update, safe_account_label
 
 IMPORTED_ID_RE = re.compile(r"[0-9a-f]{12,32}")
 SAFE_ERRORS = {
@@ -104,7 +104,15 @@ class PrivateReadRelay:
                 or type(row["amount"]) not in (int, float) or not math.isfinite(row["amount"])
                 or not all(isinstance(row[k], str) for k in fields & row.keys() if k != "amount")):
             raise ApiError(503, "invalid_ledger_projection")
-        return {key: row[key] for key in sorted(fields & row.keys())}
+        result = {key: row[key] for key in sorted(fields & row.keys())}
+        if row.get("type") in READ_TYPES:
+            result["type"] = row["type"]
+        if row.get("context") in READ_CONTEXTS:
+            result["context"] = row["context"]
+        for name in ("originAccount", "destinationAccount"):
+            if label := safe_account_label(row.get(name)):
+                result[name] = label
+        return result
 
     def lookup(self, mid):
         self._check(mid)
