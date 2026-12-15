@@ -34,12 +34,14 @@ class FilterTests(unittest.TestCase):
             "currency":{"string_value":"COP"},"date":{"string_value":"2026-12-14"},
             "amount":{"integer_value":10000},
             "category":{"map_value":{"fields":{"name":{"string_value":"Comida"}}}},
-            "title":{"string_value":"Exclude me"},
+            "title":{"string_value":"Fixture lunch"},
+            "accountNumber":{"string_value":"Exclude me"},
         }})
         docs = decode_docs(e._pb.SerializeToString())
         self.assertTrue(needs_refresh(docs,"demo",TODAY))
         self.assertEqual(docs[1][1]["category"],"Comida")
-        self.assertNotIn("title",docs[1][1])
+        self.assertEqual(docs[1][1]["title"],"Fixture lunch")
+        self.assertNotIn("accountNumber",docs[1][1])
 
 
 class HandlerTests(unittest.TestCase):
@@ -67,3 +69,4 @@ class HandlerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
