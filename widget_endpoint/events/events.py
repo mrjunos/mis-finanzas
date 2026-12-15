@@ -4,11 +4,12 @@ import logging
 import os
 
 from summary import BOGOTA, aggregate
+from detail import OBJECT, build_snapshot, entry
 
 EVENT_TYPE = "google.cloud.firestore.document.v1.written"
 EVENT_LIMIT = 3_000_000
 SNAPSHOT_NAME = "monthly-summary-v1.json"
-FIELDS = ("context", "type", "currency", "isTransfer", "date", "amount", "category")
+FIELDS = ("context", "type", "currency", "isTransfer", "date", "amount", "category", "title")
 
 
 def decode_docs(body):
@@ -34,7 +35,7 @@ def project_fields(fields):
     return {key:value(fields.get(key)) for key in FIELDS}
 
 
-def needs_refresh(docs, project, today):
+def needs_refresh(docs, project, today, detail_enabled=False):
     prefix = f"projects/{project}/databases/(default)/documents/finance_transactions/"
     if len(docs) != 2:
         return False
@@ -43,35 +44,47 @@ def needs_refresh(docs, project, today):
            or not name[len(prefix):] or "/" in name[len(prefix):] for name in names)):
         return False
     before, after = (row for _, row in docs)
+    if detail_enabled:
+        return entry(before, today) != entry(after, today)
     return aggregate([before], today) != aggregate([after], today)
 
 
-def create_writer(db, bucket):
+def create_writer(db, bucket, detail_enabled=False):
     from google.api_core.exceptions import NotFound, PreconditionFailed
     from main import projected_rows
 
     def refresh(today):
+        names = (SNAPSHOT_NAME, OBJECT) if detail_enabled else (SNAPSHOT_NAME,)
         for _ in range(2):
-            # Obtain a fresh handle. Guard against a concurrent update by
-            # the scheduled fallback or an overlapping service revision.
-            existing = bucket.blob(SNAPSHOT_NAME)
+            current = {}
+            for name in names:
+                existing = bucket.blob(name)
+                try:
+                    prior = existing.download_as_bytes(timeout=5)
+                    generation = existing.generation
+                    if generation is None:
+                        raise RuntimeError("Missing snapshot version")
+                except NotFound:
+                    prior, generation = None, 0
+                current[name] = (prior, generation)
+            fields = FIELDS if detail_enabled else FIELDS[:-1]
+            rows = list(projected_rows(db, today, fields))
+            snapshots = {SNAPSHOT_NAME: aggregate(rows, today)}
+            if detail_enabled:
+                snapshots[OBJECT] = build_snapshot(rows, today)
+            written = False
             try:
-                prior = existing.download_as_bytes(timeout=5)
-                generation = existing.generation
-                if generation is None:
-                    raise RuntimeError("Missing snapshot version")
-            except NotFound:
-                prior, generation = None, 0
-            payload = json.dumps(aggregate(projected_rows(db, today), today),
-                                 ensure_ascii=False, separators=(",", ":")).encode()
-            if prior == payload:
-                return "unchanged"
-            blob = bucket.blob(SNAPSHOT_NAME)
-            blob.cache_control = "private, no-store"
-            try:
-                blob.upload_from_string(payload, content_type="application/json",
-                                        if_generation_match=generation, timeout=10)
-                return "written"
+                for name, snapshot in snapshots.items():
+                    payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode()
+                    prior, generation = current[name]
+                    if prior == payload:
+                        continue
+                    blob = bucket.blob(name)
+                    blob.cache_control = "private, no-store"
+                    blob.upload_from_string(payload, content_type="application/json",
+                                            if_generation_match=generation, timeout=10)
+                    written = True
+                return "written" if written else "unchanged"
             except PreconditionFailed:
                 continue
         raise RuntimeError("Concurrent snapshot replacement")
@@ -79,7 +92,7 @@ def create_writer(db, bucket):
     return refresh
 
 
-def build_app(project, refresh, decoder=decode_docs, clock=lambda: dt.datetime.now(BOGOTA).date()):
+def build_app(project, refresh, decoder=decode_docs, clock=lambda: dt.datetime.now(BOGOTA).date(), detail_enabled=False):
     def app(env, respond):
         def empty(status):
             respond(status, [("Content-Length", "0"), ("Cache-Control", "no-store")])
@@ -102,7 +115,7 @@ def build_app(project, refresh, decoder=decode_docs, clock=lambda: dt.datetime.n
                 docs = decoder(env["wsgi.input"].read(size))
             except Exception:
                 return empty("400 Bad Request")
-            if not needs_refresh(docs, project, today):
+            if not needs_refresh(docs, project, today, detail_enabled):
                 return empty("204 No Content")
         try:
             outcome = refresh(today)
@@ -119,4 +132,6 @@ def create_app():
     project = os.environ["WIDGET_PROJECT"]
     db = firestore.Client(project=project)
     bucket = storage.Client(project=project).bucket(os.environ["WIDGET_BUCKET"])
-    return build_app(project, create_writer(db, bucket))
+    detail_enabled = os.environ.get("WIDGET_DETAIL_ENABLED") == "1"
+    return build_app(project, create_writer(db, bucket, detail_enabled), detail_enabled=detail_enabled)
+
