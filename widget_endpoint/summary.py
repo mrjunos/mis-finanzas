@@ -47,22 +47,30 @@ def currency_value(cents):
     return cents // 100 if cents % 100 == 0 else cents / 100
 
 
+def contribution(row, today):
+    if (row.get("context") != "personal" or row.get("type") != "debit"
+            or row.get("currency") != "COP" or row.get("isTransfer") is True):
+        return None
+    day = local_day(row.get("date"))
+    amount = minor_units(row.get("amount"))
+    if not day or not shift_month(today, 1-WINDOW) <= day <= today or not amount:
+        return None
+    raw = row.get("category")
+    if isinstance(raw, dict):
+        raw = raw.get("name")
+    cat = raw if isinstance(raw, str) and raw in CATEGORIES else "Otros"
+    return day, cat, amount
+
+
 def aggregate(rows, today):
     months = [shift_month(today, i).strftime("%Y-%m") for i in range(0, -WINDOW, -1)]
     counts = {m: {} for m in months}
     for row in rows:
-        if (row.get("context") != "personal" or row.get("type") != "debit"
-                or row.get("currency") != "COP" or row.get("isTransfer") is True):
+        item = contribution(row, today)
+        if item is None:
             continue
-        day = local_day(row.get("date"))
-        m = day.strftime("%Y-%m") if day else None
-        amount = minor_units(row.get("amount"))
-        if m not in counts or day > today or not amount:
-            continue
-        raw = row.get("category")
-        if isinstance(raw, dict):
-            raw = raw.get("name")
-        cat = raw if isinstance(raw, str) and raw in CATEGORIES else "Otros"
+        day, cat, amount = item
+        m = day.strftime("%Y-%m")
         totals = counts[m]
         totals[cat] = totals.get(cat, 0) + amount
     return {"currency":"COP","months":[
@@ -70,3 +78,4 @@ def aggregate(rows, today):
          "categories":{c:currency_value(counts[m][c]) for c in CATEGORIES if c in counts[m]}}
         for m in months
     ]}
+
