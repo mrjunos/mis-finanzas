@@ -37,7 +37,7 @@ A private Cloud Run job reads only the Firestore fields used to compute the
 summary and replaces one JSON object in a private Cloud Storage bucket. The
 public Cloud Run service uses a different service account: it has **no
 Firestore role**, cannot list the bucket, and can read only that exact object.
-It also validates and projects the returned JSON into the public schema instead
+It opens the latest object version on each request and validates and projects the returned JSON into the public schema instead
 of passing the file through unchanged. Neither service requires a change to
 Firestore client security rules.
 

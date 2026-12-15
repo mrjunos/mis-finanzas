@@ -80,5 +80,21 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(self.req()[0],503)
         self.assertNotIn(b"DO_NOT_LEAK",self.req()[2])
 
+class SnapshotRefreshTests(unittest.TestCase):
+    def test_each_read_uses_the_latest_generation(self):
+        from app import snapshot_reader
+        bucket = Mock()
+        first = Mock()
+        first.download_as_bytes.side_effect = [b"first-version", FileNotFoundError("old generation")]
+        second = Mock()
+        second.download_as_bytes.return_value = b"new-version"
+        bucket.blob.side_effect = [first, second]
+        read = snapshot_reader(bucket)
+        self.assertEqual(read(), b"first-version")
+        self.assertEqual(read(), b"new-version")
+        self.assertEqual(bucket.blob.call_count, 2)
+        first.download_as_bytes.assert_called_once()
+        second.download_as_bytes.assert_called_once()
+
 if __name__ == "__main__":
     unittest.main()

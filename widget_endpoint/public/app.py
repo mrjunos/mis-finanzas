@@ -1,5 +1,6 @@
 import hmac
 import json
+import logging
 import os
 import re
 
@@ -59,14 +60,21 @@ def build_app(read_snapshot, path):
             if len(raw) > 8192:
                 raise ValueError("Invalid snapshot size")
             data = sanitize(json.loads(raw))
-        except Exception:
+        except Exception as exc:
+            logging.warning("widget_snapshot_unavailable error_type=%s", type(exc).__name__)
             return out("503 Service Unavailable", {"error":"summary_unavailable"})
         return out("200 OK", data)
     return app
 
 
+def snapshot_reader(bucket, retry=None):
+    # A download can populate Blob.generation with the version it read.
+    # Use a fresh handle for every request so an hourly replacement is visible.
+    return lambda: bucket.blob("monthly-summary-v1.json").download_as_bytes(timeout=5, retry=retry)
+
+
 def create_app():
+    from google.api_core.retry import Retry
     from google.cloud import storage
-    c = storage.Client()
-    obj = c.bucket(os.environ["WIDGET_BUCKET"]).blob("monthly-summary-v1.json")
-    return build_app(lambda: obj.download_as_bytes(timeout=5,retry=None), os.environ["WIDGET_PATH"])
+    bucket = storage.Client().bucket(os.environ["WIDGET_BUCKET"])
+    return build_app(snapshot_reader(bucket, Retry(timeout=7)), os.environ["WIDGET_PATH"])
