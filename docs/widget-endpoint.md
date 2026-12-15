@@ -59,3 +59,26 @@ HTTPS. Schedule the private job only; no scheduler needs the public URL.
 Set a small instance cap and keep the public route out of repo and deployment
 examples. To revoke the link, remove unauthenticated invocation or rotate the
 route secret and deploy a fresh revision.
+
+## Refresh when a relevant movement changes
+
+A private Eventarc trigger observes creates, corrections and deletions in the
+ledger collection. Its receiver compares the old and new **aggregate
+contributions**, without logging the event payload. It ignores title-only
+edits, account changes, business activity, transfers, non-COP entries and
+anything else that does not change the three public month totals. It writes
+only the protected snapshot when the projected result actually changed, using a
+Cloud Storage generation condition to avoid replacing a concurrent refresh.
+
+The public reader still has no access to Firestore or the events. The hourly
+catch-up remains active and uses the same private writer so it can repair a
+missed delivery. The original refresh job is kept as a recovery path and is not
+the normal hourly target. Roll back by restoring its hourly schedule first,
+then removing or pausing the Eventarc trigger; the widget URL does not change.
+
+For a staged private build, copy `widget_endpoint/summary.py` and the
+Firestore projection in `widget_endpoint/refresh/main.py` next to the files
+in `widget_endpoint/events/`. Test via `python3 -m unittest -v test_events`
+after installing this service's dependencies. Its Firebase document pattern
+is collection-scoped and its Cloud Run service requires authenticated
+invocation.

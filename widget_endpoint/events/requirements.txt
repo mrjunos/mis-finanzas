@@ -1,0 +1,5 @@
+google-cloud-storage>=3,<4
+google-cloud-firestore>=2,<3
+google-events==0.15.0
+gunicorn>=23,<24
+protobuf>=6.31.1,<7
