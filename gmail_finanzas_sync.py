@@ -107,9 +107,16 @@ def is_processed(db, email_id):
 
 def save_processed_email(db, email_id):
     """Registra un correo como procesado en Firestore."""
-    db.collection(PROCESSED_COLLECTION).document(email_id).set({
-        'processedAt': firestore.SERVER_TIMESTAMP
-    })
+    ref = db.collection(PROCESSED_COLLECTION).document(email_id)
+    marker = {'processedAt': firestore.SERVER_TIMESTAMP}
+    if os.getenv('FINANCE_IMPORT_MODE') == 'write' and os.getenv('K_REVISION'):
+        marker.update(importedBy='cloud-run', importRevision=os.environ['K_REVISION'])
+    try:
+        ref.create(marker)
+    except Exception as error:
+        from google.api_core.exceptions import AlreadyExists
+        if not isinstance(error, AlreadyExists):
+            raise
 
 
 def get_label_id(service, label_name):

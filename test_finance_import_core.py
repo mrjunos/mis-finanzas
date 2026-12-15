@@ -73,3 +73,23 @@ class CoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class IgnoreMarkerTests(unittest.TestCase):
+    def test_ignored_mail_creates_marker_without_updating_existing(self):
+        import os
+        from unittest.mock import patch
+        from google.api_core.exceptions import AlreadyExists
+        tree = ast.parse(Path("gmail_finanzas_sync.py").read_text())
+        tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                     and node.name == "save_processed_email"]
+        ns = {"os": os, "PROCESSED_COLLECTION": "processed_gmail_ids",
+              "firestore": types.SimpleNamespace(SERVER_TIMESTAMP="server")}
+        exec(compile(tree, "gmail_finanzas_sync.py", "exec"), ns)
+        db = Mock()
+        ref = db.collection.return_value.document.return_value
+        ref.create.side_effect = [None, AlreadyExists("synthetic")]
+        with patch.dict(os.environ, {"FINANCE_IMPORT_MODE": "write", "K_REVISION": "test-cutover"}):
+            for _ in range(2):
+                ns["save_processed_email"](db, "synthetic")
+        ref.set.assert_not_called()
+        self.assertEqual(ref.create.call_args.args[0]["importRevision"], "test-cutover")
