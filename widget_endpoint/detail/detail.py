@@ -1,28 +1,126 @@
 """Project only safe detail fields; raw titles never leave the private writer."""
+import re
+import unicodedata
+
 from summary import CATEGORIES, WINDOW, contribution, currency_value, shift_month
 
 OBJECT = "monthly-details-v1.json"
-SAFE_LABELS = {
-    ("Comida", "desayuno"): "Desayuno",
-    ("Comida", "almuerzo"): "Almuerzo",
-    ("Comida", "cena"): "Cena",
-    ("Transporte", "metro"): "Metro",
-    ("Transporte", "uber"): "Viaje en app",
-    ("Transporte", "transporte a la oficina"): "Traslado",
-    ("Transporte", "transporte a terapia"): "Traslado",
-    ("Hogar", "tapete"): "Tapete",
+# Return vetted display strings, never a matched substring, comment, or raw title.
+LABELS = {
+    "uber": "Uber", "uber rides": "Uber", "dlo uber rides": "Uber",
+    "uber trip": "Uber", "dlo uber trip": "Uber",
+    "metro": "Metro", "metromedellin": "Metro", "metro medellin": "Metro",
+    "exito": "Éxito", "almacenes exito": "Éxito", "exito com": "Éxito",
+    "netflix": "Netflix", "netflix com": "Netflix", "spotify": "Spotify",
+    "spotify premium": "Spotify", "rappi prime": "Rappi Prime", "rappi": "Rappi",
+    "homecenter": "Homecenter", "decathlon": "Decathlon", "jumbo": "Jumbo",
+    "amazon": "Amazon", "amazon com": "Amazon", "chatgpt": "ChatGPT",
+    "openai chatgpt": "ChatGPT", "action black": "Action Black",
+    "dhl": "DHL", "epm": "EPM", "tigo": "Tigo", "somos internet": "Somos Internet",
+    "bold sa libertar": "Libertar", "libertar": "Libertar",
+    "frisby": "Frisby", "kfc": "KFC", "animal cocina": "Animal Cocina",
+    "torrealta": "Torrealta", "torrealta viva envigado": "Torrealta",
+    "desayuno": "Desayuno", "almuerzo": "Almuerzo", "cena": "Cena",
+    "almuerzo con la familia": "Almuerzo", "almuerzo de hoy": "Almuerzo",
+    "tapete": "Tapete", "medias": "Medias", "pollo congelado": "Pollo congelado",
+    "transporte a la oficina": "Traslado", "transporte a terapia": "Traslado",
+    "transporte en moto": "Transporte en moto", "parqueadero": "Parqueadero",
+    "gasolina": "Gasolina", "intereses": "Intereses", "terapia": "Consulta",
+    "arriendo": "Arriendo", "compra de cafe bk": "Café BK",
 }
+# A combined subcategory never implies one specific merchant or mode.
+SUBS = {
+    ("Transporte", "uber taxi"): "Taxi / app",
+    ("Transporte", "metro bus"): "Transporte público",
+    ("Transporte", "gasolina peajes"): "Combustible / peajes",
+    ("Transporte", "parqueadero"): "Parqueadero",
+    ("Transporte", "vuelos"): "Vuelos",
+    ("Comida", "domicilios rappi"): "Domicilio",
+    ("Comida", "restaurantes cafes"): "Restaurante / café",
+    ("Hogar", "mercado"): "Mercado", ("Hogar", "arriendo"): "Arriendo",
+    ("Hogar", "muebles"): "Muebles", ("Hogar", "internet"): "Internet",
+    ("Hogar", "servicios publicos"): "Servicios públicos",
+    ("Hogar", "plan celular"): "Plan celular",
+    ("Salud y Bienestar", "gym"): "Gimnasio",
+    ("Salud y Bienestar", "citas medicas copagos"): "Consulta / copago",
+    ("Salud y Bienestar", "medicamentos farmacia"): "Farmacia",
+    ("Estilo de Vida y Ocio", "suscripciones"): "Suscripción",
+    ("Estilo de Vida y Ocio", "regalos"): "Regalo",
+    ("Financiero y Deudas", "intereses comisiones"): "Intereses / comisiones",
+    ("Financiero y Deudas", "seguros"): "Seguro",
+}
+MOTIVES = {
+    "Traslado": "Transporte", "Transporte en moto": "Transporte",
+    "Almuerzo": "Almuerzo", "Desayuno": "Desayuno", "Cena": "Cena",
+    "Café BK": "Café BK", "Consulta": "Consulta", "Arriendo": "Arriendo",
+}
+MISSING = {"", "sin concepto especificado", "sin descripcion", "sin concepto",
+           "importado automaticamente desde gmail via ia", "movimiento", "n a"}
+TRANSFER = re.compile(r"^(?:(?:bancolombia|nequi) )?(?:transferencia|transferiste|traslado|enviaste|giro)\b")
+BANK_PREFIX = re.compile(r"^(?:compra(?: en| con tarjeta en)?|pago(?: en| a)?|comercio)\s+")
+BANK_TAIL = re.compile(r"\s+(?:ref(?:erencia)?|aut(?:orizacion)?|codigo|orden|pedido|transaccion)\s+\d+(?:\s+\d+)*$")
+SIGNAL = re.compile(r"\b(?:en el comercio|comercio|concepto|descripcion|motivo)\s+([a-z]+(?: [a-z]+){0,4})(?:\s+\d+|$)")
+
+def raw_label(value):
+    if isinstance(value, dict):
+        value = value.get("name")
+    return value if isinstance(value, str) else ""
+
+def normalize(value):
+    raw = unicodedata.normalize("NFKD", raw_label(value)[:800].casefold())
+    text = "".join(ch for ch in raw if not unicodedata.combining(ch))
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
+
+def find_label(value, *, note=False):
+    raw = raw_label(value)
+    if re.search(r"[^\s@]+@[^\s@]+", raw):
+        return None
+    key = normalize(raw)
+    key = BANK_PREFIX.sub("", BANK_TAIL.sub("", key))
+    if result := LABELS.get(key):
+        return result
+    if note:
+        for match in SIGNAL.finditer(key):
+            if result := LABELS.get(match.group(1)):
+                return result
+    return None
+
+def source_missing(row):
+    return all(normalize(row.get(key)) in MISSING for key in
+               ("title", "merchant", "description", "concept", "comments"))
+
 def fallback(category):
     return "Gasto personal" if category == "Otros" else f"Gasto en {category}"
+
+def display_label(row, category):
+    title = row.get("title")
+    notes = row.get("comments")
+    concept = row.get("concept")
+    description = row.get("description")
+    label = (find_label(title) or find_label(row.get("merchant")) or find_label(concept)
+             or find_label(description) or find_label(notes, note=True))
+    if any(TRANSFER.match(normalize(t)) for t in (title, description, notes)):
+        if purpose := MOTIVES.get(label or find_label(title, note=True)):
+            return f"Transferencia · {purpose}"
+        return "Transferencia"
+    if label:
+        return label
+    if sub := SUBS.get((category, normalize(row.get("subcategory")))):
+        return sub
+    return "Por identificar" if source_missing(row) else fallback(category)
+
+def accepted_labels(category):
+    # Older snapshots remain readable during a reader-first deployment.
+    return ({fallback(category), "Por identificar", "Transferencia", "Viaje en app"}
+            | set(LABELS.values()) | {v for (cat, _), v in SUBS.items() if cat == category}
+            | {f"Transferencia · {v}" for v in MOTIVES.values()})
 
 def entry(row, today):
     value = contribution(row, today)
     if value is None:
         return None
     day, category, cents = value
-    raw = row.get("title")
-    key = raw.strip().casefold() if isinstance(raw, str) else ""
-    label = SAFE_LABELS.get((category, key), fallback(category))
+    label = display_label(row, category)
     return day.isoformat(), category, cents, label
 
 def build_snapshot(rows, today):
@@ -42,3 +140,4 @@ def build_snapshot(rows, today):
             ],
         } for month, groups in months.items()
     }
+
