@@ -37,6 +37,10 @@ The watch notification is a **wake-up signal**, not a one-notification-to-one-tr
 3. Check the exact ledger document and processed marker; match amount, date, and source against the email. Record which writer inserted it; a legacy runner win is not proof of a Cloud Run insert. Verify one record per source and that a replay leaves it unchanged.
 4. If a labeled message remains pending, check the current service revision and aggregate errors, the delivery status of Pub/Sub, the last Scheduler attempt, and whether Gmail watch is still valid. Correct the cause before changing permissions or retrying a broad batch. If a review API is temporarily unavailable, do not infer that the ledger is empty or create a manual duplicate.
 
+## Documentation and Hosting
+
+Hosting CI continues to validate documentation pull requests. If the change is limited to the root README, the setup or upgrade guides, files in `docs/`, or the Hosting workflow definition itself (or any combination of them), the final publish step skips both preview and live deploys. Files outside that set are treated as potentially affecting the site; for example, a documentation change bundled with a React edit or a dependency lockfile still deploys normally after checks. If the workflow cannot determine the comparison base, it fails without publishing.
+
 When the live writer is healthy, keep the legacy **Gmail Finance Sync** workflow disabled; do not disable the repository's unrelated workflows or Firebase Hosting deployment.
 
 ## Roll back the writer if needed

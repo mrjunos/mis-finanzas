@@ -110,10 +110,11 @@ python3 -m unittest discover -p 'test_finance*.py'
 
 ## CI/CD
 
-Merging a PR into `main` automatically triggers a deploy to Firebase Hosting via GitHub Actions.
+GitHub Actions runs the checks on pull requests to `main` and on pushes to `main`. It only publishes to Firebase Hosting when the changed files include more than the standalone documentation or the deploy workflow itself. Docs-only changes run the same checks without publishing a preview or updating the live site.
 
 ```
-PR merged to main → GitHub Actions → Firebase Hosting deploy
+PR or push to main → GitHub Actions checks
+                         └─ publish only when the change can affect the site
 ```
 
 All significant changes must go through a PR — no direct pushes to `main`.
