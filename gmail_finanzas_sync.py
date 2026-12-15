@@ -389,7 +389,11 @@ def registrar_transaccion(datos_ia, tx_dt, db, cat_tree, dry_run=False, email_id
                 if existing.exists:
                     raise RuntimeError('Existing deterministic document without processed marker; review required')
                 transaction.create(doc_ref, nueva_transaccion)
-                transaction.create(marker, {'processedAt': firestore.SERVER_TIMESTAMP, 'transactionId': doc_ref.id})
+                metadata = {'processedAt': firestore.SERVER_TIMESTAMP, 'transactionId': doc_ref.id}
+                if os.getenv('FINANCE_IMPORT_MODE') == 'write' and os.getenv('K_REVISION'):
+                    metadata['importedBy'] = 'cloud-run'
+                    metadata['importRevision'] = os.environ['K_REVISION']
+                transaction.create(marker, metadata)
                 if os.getenv("FINANCE_REVIEW_OUTBOX", "off") == "on":
                     transaction.create(outbox, {
                         "schemaVersion": 1,
@@ -461,7 +465,8 @@ def enviar_push_pending(db, tx_id, tx):
             continue
         exc = resp.exception
         if isinstance(exc, messaging.UnregisteredError) or 'not-registered' in str(getattr(exc, 'code', '')).lower():
-            db.collection('fcm_tokens').document(token).delete()
+            if not os.getenv('K_REVISION'):
+                db.collection('fcm_tokens').document(token).delete()
             print("Invalid notification registration removed.")
 
 

@@ -106,19 +106,23 @@ class ResolutionTests(unittest.TestCase):
         node=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='registrar_transaccion')
         namespace={}
         exec(compile(ast.Module(body=[node],type_ignores=[]),'writer','exec'),namespace)
-        class DB:
-            def collection(self,*a): raise AssertionError('Unexpected external write')
+        from unittest.mock import Mock
         import datetime
         from contextlib import redirect_stdout
         import io
-        out=self.resolve('Recibimos el pago de tu tarjeta *3716')
-        out['amount']=100
-        capture=io.StringIO()
+        namespace["os"] = __import__("os")
+        namespace["enviar_push_pending"] = Mock()
+        db = Mock()
+        db.collection.return_value.add.return_value = (None, Mock(id="synthetic"))
+        out = self.resolve("Recibimos el pago de tu tarjeta *3716")
+        out["amount"] = 100
+        capture = io.StringIO()
         with redirect_stdout(capture):
-            self.assertTrue(namespace['registrar_transaccion'](out,datetime.datetime(2026,10,29),DB(),[],dry_run=True))
-        self.assertIn('status: pending',capture.getvalue())
-        self.assertIn('cardResolution:',capture.getvalue())
-        self.assertIn('needs_review',capture.getvalue())
+            self.assertTrue(namespace["registrar_transaccion"](out, datetime.datetime(2026, 10, 29), db, []))
+        row = db.collection.return_value.add.call_args.args[0]
+        self.assertEqual(row["status"], "pending")
+        self.assertEqual(row["cardResolution"], out["cardResolution"])
+        self.assertNotIn("*3716", capture.getvalue())
 
 
 class PipelineTests(unittest.TestCase):
@@ -151,6 +155,10 @@ class PipelineTests(unittest.TestCase):
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name) and n.func.id=='procesar_texto_con_ia']
         self.assertEqual(len(calls),2)
         for call in calls:
-            self.assertTrue(any(k.arg=='source_text' and isinstance(k.value,ast.Name) and k.value.id=='body_text' for k in call.keywords))
+            full = next(k.value for k in call.keywords if k.arg == "source_text")
+            self.assertIsInstance(full, ast.Name)
+            truncated = call.args[0]
+            self.assertIsInstance(truncated, ast.Subscript)
+            self.assertEqual(ast.dump(truncated.value), ast.dump(full))
 
 if __name__=='__main__': unittest.main()

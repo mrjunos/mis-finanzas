@@ -69,8 +69,9 @@ def make_app(run_pending, renew_watch, *, mailbox, subscription, mode):
                 result = run_pending(shadow=(mode == "shadow"))
                 counts = result["counts"]
                 LOG.info(
-                    "import_scan mode=%s processed=%d pending=%d held=%d retry=%d remaining=%s elapsed_ms=%d",
+                    "import_scan mode=%s processed=%d pending=%d existing=%d ignored=%d held=%d retry=%d remaining=%s elapsed_ms=%d",
                     mode, counts.get("processed", 0), counts.get("pending", 0),
+                    counts.get("existing", 0), counts.get("ignored", 0),
                     counts.get("held", 0), counts.get("retry", 0),
                     bool(result["has_more"]), int((time.monotonic() - started) * 1000),
                 )
@@ -128,7 +129,7 @@ def create_app():
         return db, gmail, label
 
     def run_pending(*, shadow):
-        db, gmail, label = context(persist=not shadow)
+        db, gmail, label = context(persist=False)
         if shadow:
             ids, has_more = pending_ids(gmail, label, max_pages=1)
             return {"counts": {"pending": len(ids)}, "has_more": has_more}
@@ -140,7 +141,7 @@ def create_app():
         return drain_pending(db, gmail, make_client(), label, max_pages=1)
 
     def renew_watch():
-        _, gmail, label = context(persist=(mode == "write"))
+        _, gmail, label = context(persist=False)
         return gmail.users().watch(
             userId="me", body={"topicName": topic, "labelIds": [label], "labelFilterBehavior": "include"}
         ).execute()

@@ -5,6 +5,7 @@ are atomic; Gmail label removal is allowed only after created/already_recorded.
 No credentials or network clients are constructed in this module.
 """
 
+import os
 import random
 import time
 
@@ -34,9 +35,11 @@ def commit_withdrawal(db, plan, transactional, server_timestamp):
             return 'hold_possible_duplicate_event'
         transaction.create(tx_ref, candidate)
         transaction.create(event_ref, {'gmailMessageId': email_id, 'transactionId': plan['documentId']})
-        transaction.create(processed_ref, {'processedAt': server_timestamp,
-                                           'transactionId': plan['documentId'],
-                                           'policyVersion': 'withdrawal-v1'})
+        metadata = {'processedAt': server_timestamp, 'transactionId': plan['documentId'],
+                    'policyVersion': 'withdrawal-v1'}
+        if os.getenv('FINANCE_IMPORT_MODE') == 'write' and os.getenv('K_REVISION'):
+            metadata.update(importedBy='cloud-run', importRevision=os.environ['K_REVISION'])
+        transaction.create(processed_ref, metadata)
         return 'created'
 
     # The SDK retries commit-time Aborted internally, but its retry loop has
