@@ -5,7 +5,7 @@ import json
 import os
 import re
 
-from detail import OBJECT, SAFE_LABELS, fallback
+from detail import OBJECT, accepted_labels, fallback
 from summary import BOGOTA, CATEGORIES, WINDOW, currency_value, minor_units, shift_month
 
 LIMIT = 4_000_000
@@ -25,15 +25,14 @@ def clean(value, month, today):
         if cat not in CATEGORIES or cat in used:
             raise ValueError("Invalid category")
         used.add(cat)
-        labels = {label for (category, _), label in SAFE_LABELS.items() if category == cat}
-        labels.add(fallback(cat))
+        labels = accepted_labels(cat)
         rows, total = [], 0
         for item in group["expenses"]:
             date = dt.date.fromisoformat(item["date"])
             cents = minor_units(item["amount"])
             if date.isoformat() != item["date"] or item["date"][:7] != month or date > today or not cents:
                 raise ValueError("Invalid expense")
-            label = item["description"] if isinstance(item["description"], str) and item["description"] in labels else fallback(cat)
+            label = item["description"] if isinstance(item["description"], str) and len(item["description"]) <= 40 and item["description"] in labels else fallback(cat)
             rows.append({"date": date.isoformat(), "amount": currency_value(cents), "description": label})
             total += cents
         out.append({"name": cat, "total": currency_value(total),
@@ -75,3 +74,4 @@ def create_app():
         blob = bucket.blob(OBJECT)
         return blob.download_as_bytes(end=LIMIT, timeout=5)
     return build_app(os.environ["WIDGET_DETAIL_TOKEN"], read)
+
