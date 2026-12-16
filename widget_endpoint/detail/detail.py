@@ -5,6 +5,20 @@ import unicodedata
 from summary import CATEGORIES, WINDOW, contribution, currency_value, shift_month
 
 OBJECT = "monthly-details-v1.json"
+# Stored labels are data, not derived a second time by the widget.
+PILOT_MODES = ("Uber", "Metro", "Taxi", "Bus", "Moto", "Transporte")
+PILOT_DESTINATIONS = ("Oficina", "Terapia")
+PILOT_LABELS = {"Por identificar", *PILOT_MODES} | {
+    f"{mode} · {destination}" for mode in PILOT_MODES
+    for destination in PILOT_DESTINATIONS
+}
+
+def stored_transport_label(row, category):
+    if category != "Transporte" or row.get("displayName") is None:
+        return None
+    value = row["displayName"]
+    return value if isinstance(value, str) and value in PILOT_LABELS else "Por identificar"
+
 # Return vetted display strings, never a matched substring, comment, or raw title.
 LABELS = {
     "uber": "Uber", "uber rides": "Uber", "dlo uber rides": "Uber",
@@ -93,6 +107,8 @@ def fallback(category):
     return "Gasto personal" if category == "Otros" else f"Gasto en {category}"
 
 def display_label(row, category):
+    if (stored := stored_transport_label(row, category)) is not None:
+        return stored
     title = row.get("title")
     notes = row.get("comments")
     concept = row.get("concept")
@@ -112,6 +128,7 @@ def display_label(row, category):
 def accepted_labels(category):
     # Older snapshots remain readable during a reader-first deployment.
     return ({fallback(category), "Por identificar", "Transferencia", "Viaje en app"}
+            | (PILOT_LABELS if category == "Transporte" else set())
             | set(LABELS.values()) | {v for (cat, _), v in SUBS.items() if cat == category}
             | {f"Transferencia · {v}" for v in MOTIVES.values()})
 

@@ -10,7 +10,7 @@ EVENT_TYPE = "google.cloud.firestore.document.v1.written"
 EVENT_LIMIT = 3_000_000
 SNAPSHOT_NAME = "monthly-summary-v1.json"
 TOTAL_FIELDS = ("context", "type", "currency", "isTransfer", "date", "amount", "category")
-DETAIL_FIELDS = TOTAL_FIELDS + ("title", "subcategory", "comments", "merchant", "description", "concept")
+DETAIL_FIELDS = TOTAL_FIELDS + ("title", "subcategory", "comments", "merchant", "description", "concept", "displayName")
 
 
 def decode_docs(body):
