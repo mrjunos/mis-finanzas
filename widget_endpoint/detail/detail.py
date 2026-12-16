@@ -1,4 +1,6 @@
 """Project only safe detail fields; raw titles never leave the private writer."""
+import json
+from pathlib import Path
 import re
 import unicodedata
 
@@ -13,11 +15,15 @@ PILOT_LABELS = {"Por identificar", *PILOT_MODES} | {
     for destination in PILOT_DESTINATIONS
 }
 
-def stored_transport_label(row, category):
-    if category != "Transporte" or row.get("displayName") is None:
+CANONICAL_DISPLAY_NAMES = frozenset(json.loads(
+    Path(__file__).with_name("finance-display-names.json").read_text(encoding="utf-8")
+))
+
+def stored_display_label(row):
+    value = row.get("displayName")
+    if value is None:
         return None
-    value = row["displayName"]
-    return value if isinstance(value, str) and value in PILOT_LABELS else "Por identificar"
+    return value if isinstance(value, str) and value in CANONICAL_DISPLAY_NAMES else "Por identificar"
 
 # Return vetted display strings, never a matched substring, comment, or raw title.
 LABELS = {
@@ -107,7 +113,7 @@ def fallback(category):
     return "Gasto personal" if category == "Otros" else f"Gasto en {category}"
 
 def display_label(row, category):
-    if (stored := stored_transport_label(row, category)) is not None:
+    if (stored := stored_display_label(row)) is not None:
         return stored
     title = row.get("title")
     notes = row.get("comments")
@@ -128,7 +134,7 @@ def display_label(row, category):
 def accepted_labels(category):
     # Older snapshots remain readable during a reader-first deployment.
     return ({fallback(category), "Por identificar", "Transferencia", "Viaje en app"}
-            | (PILOT_LABELS if category == "Transporte" else set())
+            | CANONICAL_DISPLAY_NAMES
             | set(LABELS.values()) | {v for (cat, _), v in SUBS.items() if cat == category}
             | {f"Transferencia · {v}" for v in MOTIVES.values()})
 

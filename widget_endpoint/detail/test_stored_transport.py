@@ -14,4 +14,5 @@ class StoredTransportTests(unittest.TestCase):
         for name in ("Uber · 3110000000", "Metro · nombre@example.net", "", {"name": "Uber"}):
             self.assertEqual(display_label({"displayName": name}, "Transporte"), "Por identificar")
         self.assertEqual(display_label({"title": "UBER RIDES"}, "Transporte"), "Uber")
-        self.assertNotIn("Metro · Terapia", accepted_labels("Comida"))
+        self.assertEqual(display_label({"displayName": "Cine Colombia", "title": "Old source"}, "Estilo de Vida y Ocio"), "Cine Colombia")
+        self.assertIn("Cine Colombia", accepted_labels("Estilo de Vida y Ocio"))
