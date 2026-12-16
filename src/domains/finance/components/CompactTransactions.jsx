@@ -1,3 +1,4 @@
+import { transactionDisplayName } from '../utils/transactionDisplayName';
 import React, { useState, useMemo } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import { format } from 'date-fns';
@@ -115,7 +116,7 @@ export default function CompactTransactions({ onEditTransaction }) {
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
                   <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--fg-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {tx.title || tx.description}
+                    {transactionDisplayName(tx)}
                   </span>
                   {pending && <Pill variant="warning" icon="rate_review">Por revisar</Pill>}
                 </div>

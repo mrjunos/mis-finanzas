@@ -1,3 +1,4 @@
+import { transactionDisplayName } from '../utils/transactionDisplayName';
 import React, { useState, useMemo, useCallback, useDeferredValue, Suspense } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import { format, startOfYear, isWithinInterval, endOfDay, startOfDay } from 'date-fns';
@@ -520,7 +521,7 @@ export default function Transactions({ onNavigate, onEditTransaction }) {
                     </span>
                   </div>
                   <div style={{ marginTop: 2, fontWeight: 700, fontSize: 14, color: 'var(--fg-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {tx.title || tx.description}
+                    {transactionDisplayName(tx)}
                   </div>
                   <div style={{ marginTop: 2, fontSize: 11, color: 'var(--fg-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {isTransfer
@@ -595,7 +596,7 @@ export default function Transactions({ onNavigate, onEditTransaction }) {
                     <td style={{ padding: '10px 16px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span style={{ fontWeight: 700, color: 'var(--fg-1)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {tx.title || tx.description}
+                          {transactionDisplayName(tx)}
                         </span>
                         {tx.status === 'pending' && (
                           <Pill variant="warning" icon="rate_review">Por revisar</Pill>
