@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { transactionDisplayName } from './transactionDisplayName';
 
-describe('stored transport display name', () => {
+describe('stored transaction display name', () => {
     it('displays the stored name verbatim, not the private title', () => {
         const transaction = { category: { name: 'Transporte' }, title: 'Transferencia' };
         expect(transactionDisplayName({ ...transaction, displayName: 'Transporte · Oficina' }))
@@ -14,7 +14,7 @@ describe('stored transport display name', () => {
         expect(transactionDisplayName({ category: 'Transporte', displayName: 'Uber · 3110000000' }))
             .toBe('Por identificar');
         expect(transactionDisplayName({ category: 'Transporte', title: 'Metro' })).toBe('Metro');
-        expect(transactionDisplayName({ category: 'Comida', title: 'Almuerzo', displayName: 'Uber' }))
+        expect(transactionDisplayName({ category: 'Comida', title: 'Old source', displayName: 'Almuerzo' }))
             .toBe('Almuerzo');
     });
 });
