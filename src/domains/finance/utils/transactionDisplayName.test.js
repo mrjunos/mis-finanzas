@@ -6,6 +6,7 @@ describe('stored transport display name', () => {
         const transaction = { category: { name: 'Transporte' }, title: 'Transferencia' };
         expect(transactionDisplayName({ ...transaction, displayName: 'Transporte · Oficina' }))
             .toBe('Transporte · Oficina');
+        expect(transactionDisplayName({ ...transaction, displayName: 'DiDi · Oficina' })).toBe('DiDi · Oficina');
         expect(transactionDisplayName({ ...transaction, displayName: 'Metro · Terapia' }))
             .toBe('Metro · Terapia');
     });

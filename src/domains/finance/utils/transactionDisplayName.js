@@ -1,4 +1,4 @@
-const MODES = ['Uber', 'Metro', 'Taxi', 'Bus', 'Moto', 'Transporte'];
+const MODES = ['Uber', 'DiDi', 'Metro', 'Taxi', 'Bus', 'Moto', 'Transporte'];
 const DESTINATIONS = ['Oficina', 'Terapia'];
 const DISPLAY_NAMES = new Set([
     'Por identificar',
