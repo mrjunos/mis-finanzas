@@ -1,3 +1,4 @@
+import { transactionDisplayName } from '../utils/transactionDisplayName';
 import React, { useMemo, useState } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import { formatCurrency } from '../../../shared/utils/format';
@@ -110,7 +111,7 @@ export default function TransaccionDetalle({ txId, onBack, onEdit }) {
             <span style={{ fontSize: 11, fontWeight: 700 }}>{tx.category || 'General'}</span>
           </div>
           <div style={{ marginTop: 14, fontSize: 13, color: 'rgba(255,255,255,0.6)', fontWeight: 600 }}>
-            {tx.title || tx.description || 'Transacción'}
+            {transactionDisplayName(tx) || 'Transacción'}
           </div>
           <div style={{ marginTop: 4, fontSize: 44, fontWeight: 800, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums' }}>
             {sign}{formatCurrency(Math.abs(tx.amount || 0), tx.currency || 'COP')}
