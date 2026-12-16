@@ -6,7 +6,7 @@ from summary import CATEGORIES, WINDOW, contribution, currency_value, shift_mont
 
 OBJECT = "monthly-details-v1.json"
 # Stored labels are data, not derived a second time by the widget.
-PILOT_MODES = ("Uber", "Metro", "Taxi", "Bus", "Moto", "Transporte")
+PILOT_MODES = ("Uber", "DiDi", "Metro", "Taxi", "Bus", "Moto", "Transporte")
 PILOT_DESTINATIONS = ("Oficina", "Terapia")
 PILOT_LABELS = {"Por identificar", *PILOT_MODES} | {
     f"{mode} · {destination}" for mode in PILOT_MODES

@@ -3,7 +3,7 @@ from detail import accepted_labels, display_label
 
 class StoredTransportTests(unittest.TestCase):
     def test_copies_safe_labels_verbatim_without_reading_payment_method(self):
-        for name in ("Uber", "Metro", "Uber · Oficina", "Metro · Terapia",
+        for name in ("Uber", "Metro", "Uber · Oficina", "DiDi · Oficina", "Metro · Terapia",
                      "Transporte · Oficina", "Transporte · Terapia"):
             with self.subTest(name=name):
                 row = {"displayName": name, "title": "Uber", "comments": "Transferencia"}
